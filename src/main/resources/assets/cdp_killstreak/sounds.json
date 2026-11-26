@@ -1,0 +1,195 @@
+{
+  "radio.bomb_drone.ally": {
+    "subtitle": "radio.cdp_killstreak.bomb_drone.ally",
+    "sounds": [
+      "cdp_killstreak:radio/bomb_drone_ally"
+    ]
+  },
+  "radio.bomb_drone.enemy": {
+    "subtitle": "radio.cdp_killstreak.bomb_drone.enemy",
+    "sounds": [
+      "cdp_killstreak:radio/bomb_drone_enemy"
+    ]
+  },
+  "radio.uav.ally": {
+    "subtitle": "radio.cdp_killstreak.uav.ally",
+    "sounds": [
+      "cdp_killstreak:radio/uav_ally"
+    ]
+  },
+  "radio.uav.enemy": {
+    "subtitle": "radio.cdp_killstreak.uav.enemy",
+    "sounds": [
+      "cdp_killstreak:radio/uav_enemy"
+    ]
+  },
+  "radio.counter_uav.ally": {
+    "subtitle": "radio.cdp_killstreak.counter_uav.ally",
+    "sounds": [
+      "cdp_killstreak:radio/counter_uav_ally"
+    ]
+  },
+  "radio.counter_uav.enemy": {
+    "subtitle": "radio.cdp_killstreak.counter_uav.enemy",
+    "sounds": [
+      "cdp_killstreak:radio/counter_uav_enemy"
+    ]
+  },
+  "radio.air_to_ground_missile.ally": {
+    "subtitle": "radio.cdp_killstreak.air_to_ground_missile.ally",
+    "sounds": [
+      "cdp_killstreak:radio/air_to_ground_missile_ally"
+    ]
+  },
+  "radio.air_to_ground_missile.enemy": {
+    "subtitle": "radio.cdp_killstreak.air_to_ground_missile.enemy",
+    "sounds": [
+      "cdp_killstreak:radio/air_to_ground_missile_enemy"
+    ]
+  },
+  "cannon_heavy": {
+    "sounds": [
+      "cdp_killstreak:flight/cannon_heavy"
+    ]
+  },
+  "cannon_light": {
+    "sounds": [
+      "cdp_killstreak:flight/cannon_light"
+    ]
+  },
+  "cannon_medium": {
+    "sounds": [
+      "cdp_killstreak:flight/cannon_medium"
+    ]
+  },
+  "cannon_light_distant": {
+    "sounds": [
+      {"name": "cdp_killstreak:flight/cannon_light_distant", "attenuation_distance": 512}
+    ]
+  },
+  "cannon_medium_distant": {
+    "sounds": [
+      {"name": "cdp_killstreak:flight/cannon_medium_distant", "attenuation_distance": 544}
+    ]
+  },
+  "cannon_heavy_distant": {
+    "sounds": [
+      {"name": "cdp_killstreak:flight/cannon_heavy_distant", "attenuation_distance": 576}
+    ]
+  },
+  "drone_fire": {
+    "sounds": [
+      {"name": "cdp_killstreak:flight/drone_fire", "attenuation_distance": 72}
+    ]
+  },
+  "engine_plane": {
+    "sounds": [
+      {
+        "name": "cdp_killstreak:flight/engine_plane",
+        "attenuation_distance": 195
+      }
+    ]
+  },
+  "impact_heavy": {
+    "sounds": [
+      {"name": "cdp_killstreak:flight/impact_heavy", "attenuation_distance": 150}
+    ]
+  },
+  "impact_medium": {
+    "sounds": [
+      {"name": "cdp_killstreak:flight/impact_medium", "attenuation_distance": 95}
+    ]
+  },
+  "missile_boost": {
+    "sounds": [
+      "cdp_killstreak:flight/missile_boost"
+    ]
+  },
+  "missile_launch": {
+    "sounds": [
+      "cdp_killstreak:flight/missile_launch"
+    ]
+  },
+  "missile_wind": {
+    "sounds": [
+      {
+        "name": "cdp_killstreak:flight/missile_wind",
+        "attenuation_distance": 96
+      }
+    ]
+  },
+  "mortar_departure": {
+    "sounds": [
+      "cdp_killstreak:flight/mortar_departure"
+    ]
+  },
+  "rotor_drone": {
+    "sounds": [
+      {
+        "name": "cdp_killstreak:flight/rotor_drone",
+        "attenuation_distance": 44
+      }
+    ]
+  },
+  "rotor_helo": {
+    "sounds": [
+      {
+        "name": "cdp_killstreak:flight/rotor_helo",
+        "attenuation_distance": 256
+      }
+    ]
+  },
+  "engine_helo": {
+    "sounds": ["cdp_killstreak:flight/engine_helo"]
+  },
+  "rover_engine": {
+    "sounds": ["cdp_killstreak:flight/rover_engine"]
+  },
+  "rover_wheels": {
+    "sounds": ["cdp_killstreak:flight/rover_wheels"]
+  },
+  "helicopter_fire": {
+    "sounds": [
+      {"name": "cdp_killstreak:flight/drone_fire", "attenuation_distance": 240}
+    ]
+  },
+  "gunship_wind": {
+    "sounds": ["cdp_killstreak:flight/gunship_wind"]
+  },
+  "gunship_cabin": {
+    "sounds": ["cdp_killstreak:flight/gunship_cabin"]
+  },
+  "gunship_propeller": {
+    "sounds": ["cdp_killstreak:flight/gunship_propeller"]
+  },
+  "gunship_moisture": {
+    "sounds": ["cdp_killstreak:flight/gunship_moisture"]
+  },
+  "gunship_cabin_rattle": {
+    "sounds": ["cdp_killstreak:flight/gunship_cabin_rattle"]
+  },
+  "gunship_mount": {
+    "sounds": ["cdp_killstreak:flight/gunship_mount"]
+  },
+  "gunship_feed": {
+    "sounds": ["cdp_killstreak:flight/gunship_feed"]
+  },
+  "gunship_breech": {
+    "sounds": ["cdp_killstreak:flight/gunship_breech"]
+  },
+  "strike_flyby": {
+    "sounds": [
+      {"name": "cdp_killstreak:flight/strike_flyby", "attenuation_distance": 245}
+    ]
+  },
+  "strike_drop": {
+    "sounds": [
+      {"name": "cdp_killstreak:flight/mortar_departure", "attenuation_distance": 210}
+    ]
+  },
+  "strike_impact": {
+    "sounds": [
+      {"name": "cdp_killstreak:flight/impact_heavy", "attenuation_distance": 158}
+    ]
+  }
+}
