@@ -11,11 +11,11 @@ final class GuideOptics {
 
     private GuideOptics() {}
 
-    static void draw(GuiGraphics g, int width, int height, float blend, long remaining) {
+    static void draw(GuiGraphics g, int width, int height, float blend) {
         var client = Minecraft.getInstance();
         int x = width / 2, y = height / 2;
         if (blend < .08f) {
-            var hold = label("hold", ClientRewardInput.GUIDE_AIM.getTranslatedKeyMessage(), remaining);
+            var hold = label("hold", ClientRewardInput.GUIDE_AIM.getTranslatedKeyMessage());
             g.fill(x - client.font.width(hold) / 2 - 9, y + 28, x + client.font.width(hold) / 2 + 9, y + 46, 0xAA111C21);
             g.drawCenteredString(client.font, hold, x, y + 33, LIME);
             return;
@@ -67,10 +67,6 @@ final class GuideOptics {
         int distanceX = left + 13;
         g.fill(distanceX - 4, readoutY - 3, distanceX + client.font.width(distance) + 4, readoutY + 11, 0xC0122024);
         g.drawString(client.font, distance, distanceX, readoutY, active);
-        String time = remaining + " s";
-        int timerX = right - client.font.width(time) - 13;
-        g.fill(timerX - 4, readoutY - 3, right - 9, readoutY + 11, 0xC0122024);
-        g.drawString(client.font, time, timerX, readoutY, LIME);
         var prompt = valid ? label("confirm", ClientRewardInput.PRIMARY.getTranslatedKeyMessage()) : label("invalid");
         int promptY = y + Math.min(55, viewHalfHeight - 14), promptHalfWidth = client.font.width(prompt) / 2 + 6;
         g.fill(x - promptHalfWidth, promptY - 3, x + promptHalfWidth + 1, promptY + 11, 0xC0122024);

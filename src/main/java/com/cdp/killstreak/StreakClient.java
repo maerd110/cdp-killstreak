@@ -68,7 +68,14 @@ public final class StreakClient {
     static boolean handleSlot(int position) {
         if (position < 0 || position >= orderedRewards.size()) return false;
         var reward = orderedRewards.get(position);
-        if (reward.available() || roverAutonomous() && reward.slot() == state.activeSlot()) StreakNetwork.use(reward.slot());
+        if (reward.available() || roverAutonomous() && reward.slot() == state.activeSlot()) {
+            if (reward.id().equals(StreakRewards.MORTAR.id())) {
+                int request = RewardCallInClient.requestGuide();
+                if (request != 0) StreakNetwork.use(reward.slot(), request);
+            } else {
+                StreakNetwork.use(reward.slot());
+            }
+        }
         return true;
     }
 

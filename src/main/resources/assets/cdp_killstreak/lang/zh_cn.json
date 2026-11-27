@@ -122,7 +122,7 @@
   "screen.cdp_killstreak.config.field.radius_105": "105 毫米爆炸半径",
   "screen.cdp_killstreak.config.scroll_fields": "滚轮查看更多设置",
   "key.cdp_killstreak.guide_aim": "举起迫击炮引导器",
-  "hud.cdp_killstreak.optics.hold": "按住 [%s] 举镜   %s 秒",
+  "hud.cdp_killstreak.optics.hold": "按住 [%s] 举镜，切换物品可收起",
   "hud.cdp_killstreak.optics.range": "距离 %s 格",
   "hud.cdp_killstreak.optics.confirm": "[%s] 确认轰炸",
   "hud.cdp_killstreak.optics.invalid": "未瞄准有效目标",

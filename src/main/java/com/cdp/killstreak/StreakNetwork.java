@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.ArrayList;
 
 final class StreakNetwork {
-    private static final String VERSION = "27";
+    private static final String VERSION = "28";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(KillstreakMod.id("play"),
             () -> VERSION, VERSION::equals, VERSION::equals);
 
@@ -25,10 +25,14 @@ final class StreakNetwork {
 
     static void register() {
         CHANNEL.messageBuilder(Use.class, 0, NetworkDirection.PLAY_TO_SERVER)
-                .encoder((message, buffer) -> buffer.writeByte(message.slot())).decoder(buffer -> new Use(buffer.readUnsignedByte()))
+                .encoder((message, buffer) -> {
+                    buffer.writeByte(message.slot());
+                    buffer.writeVarInt(message.guideRequest());
+                })
+                .decoder(buffer -> new Use(buffer.readUnsignedByte(), buffer.readVarInt()))
                 .consumerMainThread((message, context) -> {
                     ServerPlayer sender = context.get().getSender();
-                    if (sender != null) StreakService.use(sender, message.slot());
+                    if (sender != null) StreakService.use(sender, message.slot(), message.guideRequest());
                 }).add();
         CHANNEL.messageBuilder(PilotInput.class, 1, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(PilotInput::write).decoder(PilotInput::read)
@@ -86,10 +90,10 @@ final class StreakNetwork {
                 .consumerMainThread((message, context) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                         () -> () -> BackpackRewardsScreen.receiveTiers(message.choices()))).add();
         CHANNEL.messageBuilder(CallIn.class, 12, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder((message, buffer) -> buffer.writeResourceLocation(message.reward()).writeVarInt(message.ticks()))
-                .decoder(buffer -> new CallIn(buffer.readResourceLocation(), buffer.readVarInt()))
+                .encoder((message, buffer) -> buffer.writeResourceLocation(message.reward()).writeVarInt(message.ticks()).writeVarInt(message.guideRequest()))
+                .decoder(buffer -> new CallIn(buffer.readResourceLocation(), buffer.readVarInt(), buffer.readVarInt()))
                 .consumerMainThread((message, context) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                        () -> () -> RewardCallInClient.receive(message.reward(), message.ticks()))).add();
+                        () -> () -> RewardCallInClient.receive(message.reward(), message.ticks(), message.guideRequest()))).add();
         CHANNEL.messageBuilder(Radio.class, 13, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder((message, buffer) -> {
                     buffer.writeResourceLocation(message.reward()).writeBoolean(message.ally());
@@ -134,13 +138,21 @@ final class StreakNetwork {
                 .encoder(MortarTrail::write).decoder(MortarTrail::read)
                 .consumerMainThread((message, context) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                         () -> () -> MortarTrailParticle.emit(message.from(), message.to()))).add();
+        CHANNEL.messageBuilder(StowGuide.class, 20, NetworkDirection.PLAY_TO_SERVER)
+                .encoder((message, buffer) -> {}).decoder(buffer -> new StowGuide())
+                .consumerMainThread((message, context) -> {
+                    var sender = context.get().getSender();
+                    if (sender != null) StreakService.stowGuide(sender);
+                }).add();
     }
 
     static void send(ServerPlayer player, View view) { CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), view); }
-    static void use(int slot) { CHANNEL.sendToServer(new Use(slot)); }
+    static void use(int slot) { use(slot, 0); }
+    static void use(int slot, int guideRequest) { CHANNEL.sendToServer(new Use(slot, guideRequest)); }
     static void primary() { CHANNEL.sendToServer(new Primary(RewardCallInClient.guiding() ? RemotePhase.GUIDE : StreakClient.remotePhase())); }
     static void cycleCannon() { CHANNEL.sendToServer(new CycleCannon()); }
     static void aimGuide(boolean held) { CHANNEL.sendToServer(new GuideAim(held)); }
+    static void stowGuide() { CHANNEL.sendToServer(new StowGuide()); }
     static void pilot(PilotInput input) { CHANNEL.sendToServer(input); }
     static void sendConfig(ServerPlayer player, ConfigView view) { CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), view); }
     static void saveConfig(SaveConfig config) { CHANNEL.sendToServer(config); }
@@ -159,8 +171,8 @@ final class StreakNetwork {
     static void sendRewardTiers(ServerPlayer player, List<Choice> choices) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new RewardTiers(choices));
     }
-    static void sendCallIn(ServerPlayer player, ResourceLocation reward, int ticks) {
-        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new CallIn(reward, ticks));
+    static void sendCallIn(ServerPlayer player, ResourceLocation reward, int ticks, int guideRequest) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new CallIn(reward, ticks, guideRequest));
     }
     static void announce(ServerPlayer player, ResourceLocation reward, boolean ally, String user) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new Radio(reward, ally, user));
@@ -178,10 +190,11 @@ final class StreakNetwork {
         }
     }
 
-    record Use(int slot) {}
+    record Use(int slot, int guideRequest) {}
     record Primary(RemotePhase phase) {}
     record CycleCannon() {}
     record GuideAim(boolean held) {}
+    record StowGuide() {}
     enum VehicleSoundKind {
         HELICOPTER(320), DRONE(66), ATTACK_DRONE(80), ROVER(72);
 
@@ -212,7 +225,7 @@ final class StreakNetwork {
                     buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean());
         }
     }
-    private record CallIn(ResourceLocation reward, int ticks) {}
+    private record CallIn(ResourceLocation reward, int ticks, int guideRequest) {}
     private record Radio(ResourceLocation reward, boolean ally, String user) {}
 
     record BackpackRequest(int backpack) {}

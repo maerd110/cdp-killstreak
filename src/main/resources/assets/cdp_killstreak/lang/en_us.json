@@ -122,7 +122,7 @@
   "screen.cdp_killstreak.config.field.radius_105": "105 mm blast radius",
   "screen.cdp_killstreak.config.scroll_fields": "Scroll for more settings",
   "key.cdp_killstreak.guide_aim": "Raise mortar designator",
-  "hud.cdp_killstreak.optics.hold": "HOLD [%s] TO LOOK   %s s",
+  "hud.cdp_killstreak.optics.hold": "Hold [%s] to aim. Switch items to stow.",
   "hud.cdp_killstreak.optics.range": "RANGE %s m",
   "hud.cdp_killstreak.optics.confirm": "[%s] CONFIRM STRIKE",
   "hud.cdp_killstreak.optics.invalid": "NO VALID SURFACE",

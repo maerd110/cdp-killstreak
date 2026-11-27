@@ -6,7 +6,6 @@ import net.minecraft.Util;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
@@ -16,6 +15,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderHandEvent;
@@ -37,17 +37,44 @@ public final class RewardCallInClient {
     private static float startAimBlend;
     private static long aimChanged;
     private static CameraType guidePreviousCamera;
+    private static int guideRequest, lastGuideRequest;
+    private static int guideSlot;
+    private static Item guideHeldItem;
     private static CameraType tabletPreviousCamera;
     private static ResourceLocation pendingTablet, linkedTablet;
     private static long pendingTabletUntil;
     private static int linkedEntity = -1;
     private static boolean closingTablet;
     private static final int TABLET_CLOSE_MILLIS = 1120;
+    private static final float GUIDE_OPTICS_HANDOFF = .83f;
 
     private RewardCallInClient() {}
 
     static boolean active() { return animation != null; }
     static boolean guiding() { return animation == RewardPresentation.GUIDE; }
+    static int requestGuide() {
+        var player = Minecraft.getInstance().player;
+        if (guideRequest != 0 || player == null || !player.isAlive() || player.isSpectator()) return 0;
+        guideSlot = player.getInventory().selected;
+        guideHeldItem = player.getMainHandItem().getItem();
+        lastGuideRequest = lastGuideRequest == Integer.MAX_VALUE ? 1 : lastGuideRequest + 1;
+        guideRequest = lastGuideRequest;
+        return guideRequest;
+    }
+
+    static boolean stowGuide() {
+        if (guideRequest == 0) return false;
+        StreakNetwork.stowGuide();
+        receive(StreakRewards.MORTAR.id(), 0, guideRequest);
+        // Another call-in may have taken the input lock while this equip was awaiting a reply.
+        return !active() && !StreakClient.hasRemoteView();
+    }
+
+    private static boolean guideHandChanged(Minecraft client) {
+        return client.player == null || client.player.getInventory().selected != guideSlot
+                || client.player.getMainHandItem().getItem() != guideHeldItem;
+    }
+
     static boolean aiming() { return guiding() && aiming; }
     static boolean setAiming(boolean next) {
         if (aiming == next) return false;
@@ -101,6 +128,10 @@ public final class RewardCallInClient {
 
     static void tick(Minecraft client) {
         long now = Util.getMillis();
+        if (guideRequest != 0) {
+            if (client.player == null || !client.player.isAlive() || client.player.isSpectator()) receive(null, 0);
+            else if (guideHandChanged(client)) stowGuide();
+        }
         if (pendingTablet != null && (now > pendingTabletUntil || client.player == null || !client.player.isAlive())) {
             receive(null, 0);
         }
@@ -110,6 +141,25 @@ public final class RewardCallInClient {
     }
 
     static void receive(ResourceLocation id, int ticks) {
+        receive(id, ticks, 0);
+    }
+
+    static void receive(ResourceLocation id, int ticks, int request) {
+        if (id == null) {
+            guideRequest = 0;
+            guideHeldItem = null;
+        } else if (id.equals(StreakRewards.MORTAR.id())) {
+            // An older equip or close can arrive after the player has already stowed and re-equipped.
+            if (request == 0 || request != guideRequest) return;
+            if (ticks == 0) {
+                guideRequest = 0;
+                guideHeldItem = null;
+                if (!guiding()) return;
+            } else if (guideHandChanged(Minecraft.getInstance())) {
+                stowGuide();
+                return;
+            }
+        }
         restoreGuideCamera();
         if (tabletPreviousCamera != null) {
             var options = Minecraft.getInstance().options;
@@ -158,8 +208,8 @@ public final class RewardCallInClient {
         event.setCanceled(true);
         if (event.getHand() != InteractionHand.MAIN_HAND) return;
         float scope = aimBlend();
-        if (scope > .83f) return;
-        float progress = Mth.clamp((Util.getMillis() - started) / (float) (guiding() ? 680 : duration), 0, 1);
+        if (scope > GUIDE_OPTICS_HANDOFF) return;
+        float progress = Mth.clamp((Util.getMillis() - started) / (float) duration, 0, 1);
         boolean tablet = tablet();
         float tabletMotion = closingTablet ? Mth.lerp(progress, .52f, 1f) : progress * .72f;
         if ((tablet ? tabletMotion >= TabletCallIn.TAP_CONTACT : progress >= .50f) && !playedClick) {
@@ -171,8 +221,11 @@ public final class RewardCallInClient {
         float lift = smooth(progress / .30f) * (guiding() ? 1 : 1 - smooth((progress - .75f) / .25f));
         float press = smooth((progress - .35f) / .15f) * (1 - smooth((progress - .54f) / .15f));
         pose.pushPose();
+        float raise = Math.min(scope / GUIDE_OPTICS_HANDOFF, 1f);
         if (guiding()) {
-            pose.translate(.037 * (1 - scope), -.79 + lift * .415 + scope * .335, -.78 + scope * .26);
+            // Bring the eyecup centre (+.053, +.040) onto the crosshair as the optics take over.
+            pose.translate(Mth.lerp(raise, .060, -.053), Mth.lerp(raise, -.79 + lift * .49, -.040),
+                    Mth.lerp(raise, -.78, -.40));
         } else {
             if (tablet) lift = closingTablet ? 1 - smooth((tabletMotion - .79f) / .21f) : smooth(tabletMotion / .30f);
             pose.translate(0, -.76 + lift * .53, -.94);
@@ -189,12 +242,12 @@ public final class RewardCallInClient {
         } else if (tablet) {
             drawTablet(client, mesh, lift, tabletMotion, closingTablet);
         } else if (guiding()) {
-            pose.mulPose(Axis.XP.rotationDegrees(11 * (1 - scope)));
-            pose.mulPose(Axis.YP.rotationDegrees(-4 * (1 - scope)));
-            pose.mulPose(Axis.ZP.rotationDegrees(6 * (1 - scope)));
+            pose.mulPose(Axis.XP.rotationDegrees(10 * (1 - raise)));
+            pose.mulPose(Axis.YP.rotationDegrees(-12 * (1 - raise)));
+            pose.mulPose(Axis.ZP.rotationDegrees(3 * (1 - raise)));
             arm(client, mesh, HumanoidArm.LEFT, -.139f, -.061f, .017f, -58, -48);
             arm(client, mesh, HumanoidArm.RIGHT, .162f, -.060f, .015f, -61, 46);
-            drawGuide(mesh);
+            EquipmentModel.drawGuide(mesh);
         } else {
             float release = smooth((progress - .63f) / .32f);
             arm(client, mesh, HumanoidArm.LEFT, -.18f - release * .13f, -.115f - release * .16f, -.115f, -55, -27);
@@ -255,8 +308,7 @@ public final class RewardCallInClient {
     }
 
     static void drawGuideHud(GuiGraphics gui, int width, int height) {
-        long remaining = Math.max(0, duration - (Util.getMillis() - started));
-        GuideOptics.draw(gui, width, height, aimBlend(), (remaining + 999) / 1000);
+        GuideOptics.draw(gui, width, height, aimBlend());
     }
 
     static void drawTabletReturnFade(GuiGraphics gui, int width, int height) {
@@ -282,60 +334,6 @@ public final class RewardCallInClient {
         var options = Minecraft.getInstance().options;
         if (options.getCameraType() == CameraType.FIRST_PERSON) options.setCameraType(guidePreviousCamera);
         guidePreviousCamera = null;
-    }
-
-    static void drawGuide(RewardMeshes mesh) {
-        mesh.box(Blocks.POLISHED_DEEPSLATE, -.139f, -.065f, -.158f, .258f, .181f, .30f);
-        mesh.box(Blocks.GRAY_TERRACOTTA, -.120f, .116f, -.158f, .219f, .031f, .253f);
-        mesh.box(Blocks.BLACK_CONCRETE, -.125f, -.087f, -.139f, .219f, .032f, .252f);
-        mesh.box(Blocks.POLISHED_DEEPSLATE, .10f, -.12f, -.076f, .081f, .197f, .143f);
-        mesh.box(Blocks.BLACK_CONCRETE, .162f, -.120f, -.065f, .028f, .164f, .12f);
-        for (int ridge = 0; ridge < 6; ridge++) {
-            mesh.box(Blocks.GRAY_CONCRETE, .187f, -.108f + ridge * .021f, -.055f, .007f, .010f, .099f);
-        }
-        for (int side : new int[]{-1, 1}) {
-            float x = side * .073f - .02f;
-            mesh.box(Blocks.BLACK_CONCRETE, x - .054f, -.046f, -.198f, .108f, .132f, .074f);
-            mesh.box(Blocks.GRAY_CONCRETE, x - .047f, -.035f, -.211f, .094f, .104f, .015f);
-            mesh.box(Blocks.BLACK_CONCRETE, x - .057f, -.051f, .123f, .114f, .139f, .047f);
-            if (side == -1) {
-                mesh.box(Blocks.GRAY_CONCRETE, x - .045f, -.040f, .169f, .090f, .113f, .011f);
-                mesh.box(Blocks.BLACK_CONCRETE, x - .035f, -.027f, .179f, .070f, .087f, .004f);
-            }
-            for (int i = 0; i < 4; i++) {
-                mesh.box(Blocks.POLISHED_DEEPSLATE, x - .041f + i * .021f, .143f, -.101f, .011f, .008f, .056f);
-            }
-        }
-        mesh.box(Blocks.BLACK_CONCRETE, -.042f, .126f, .052f, .076f, .023f, .056f);
-        mesh.lit(Blocks.LIME_TERRACOTTA, -.029f, .136f, .108f, .048f, .008f, .004f);
-        mesh.box(Blocks.GRAY_CONCRETE, -.141f, -.047f, -.093f, .014f, .096f, .15f);
-        drawEyecup(mesh);
-    }
-
-    private static void drawEyecup(RewardMeshes mesh) {
-        var matrix = mesh.pose().last().pose();
-        var out = mesh.buffers().getBuffer(RenderType.debugQuads());
-        for (int i = 0; i < 16; i++) {
-            float angle = i * Mth.TWO_PI / 16, next = (i + 1) * Mth.TWO_PI / 16;
-            opticsVertex(out, matrix, angle, .052f, .157f, 0x182128);
-            opticsVertex(out, matrix, next, .052f, .157f, 0x182128);
-            opticsVertex(out, matrix, next, .078f, .223f, 0x242F39);
-            opticsVertex(out, matrix, angle, .078f, .223f, 0x242F39);
-            opticsVertex(out, matrix, angle, .078f, .223f, 0x37444F);
-            opticsVertex(out, matrix, next, .078f, .223f, 0x37444F);
-            opticsVertex(out, matrix, next, .066f, .224f, 0x121C26);
-            opticsVertex(out, matrix, angle, .066f, .224f, 0x121C26);
-            opticsVertex(out, matrix, angle, .066f, .224f, 0x15212C);
-            opticsVertex(out, matrix, next, .066f, .224f, 0x15212C);
-            opticsVertex(out, matrix, next, 0, .173f, 0x060B12);
-            opticsVertex(out, matrix, angle, 0, .173f, 0x060B12);
-        }
-    }
-
-    private static void opticsVertex(com.mojang.blaze3d.vertex.VertexConsumer out, org.joml.Matrix4f matrix,
-                                     float angle, float radius, float depth, int color) {
-        out.vertex(matrix, .053f + Mth.cos(angle) * radius, .048f + Mth.sin(angle) * radius * 1.09f, depth)
-                .color(color >> 16 & 255, color >> 8 & 255, color & 255, 255).endVertex();
     }
 
     private static float smooth(float value) {

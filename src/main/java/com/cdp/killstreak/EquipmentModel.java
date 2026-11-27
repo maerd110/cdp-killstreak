@@ -20,6 +20,7 @@ final class EquipmentModel {
         {-.873f, -.190f, -1.19f}, {-.982f, -.169f, 1.815f}, {-1.177f, -.176f, 2.434f}
     };
     private static Part[] gunship, tablet, rover;
+    private static Part guide;
 
     private EquipmentModel() {}
 
@@ -27,6 +28,7 @@ final class EquipmentModel {
         gunship = load(resources, "ac130u", 8);
         tablet = load(resources, "r12_tablet", 2);
         rover = load(resources, "wheelson", 9);
+        guide = load(resources, "mortar_guide", 1)[0];
     }
 
     private static Part[] load(ResourceManager resources, String name, int partCount) {
@@ -86,6 +88,10 @@ final class EquipmentModel {
 
     static void drawTablet(RewardMeshes mesh) {
         if (tablet != null) tablet[0].draw(mesh);
+    }
+
+    static void drawGuide(RewardMeshes mesh) {
+        if (guide != null) guide.draw(mesh);
     }
 
     static void drawStylus(RewardMeshes mesh) {

@@ -107,18 +107,18 @@ public final class ClientRewardInput {
         var client = Minecraft.getInstance();
         if (client.screen != null) return;
         int button = event.getButton();
-        if (RewardCallInClient.guiding() && GUIDE_AIM.isActiveAndMatches(InputConstants.Type.MOUSE.getOrCreate(button))) {
+        var key = InputConstants.Type.MOUSE.getOrCreate(button);
+        if (event.getAction() == GLFW.GLFW_PRESS && stowForItemSwitch(client, key)) return;
+        if (RewardCallInClient.guiding() && GUIDE_AIM.isActiveAndMatches(key)) {
             setGuideAim(event.getAction() == GLFW.GLFW_PRESS);
             event.setCanceled(true);
             return;
         }
         if (event.getAction() != GLFW.GLFW_PRESS) return;
         if (!locked) {
-            var key = InputConstants.Type.MOUSE.getOrCreate(button);
             if (resumeRover(key) || handleSlot(key)) event.setCanceled(true);
             return;
         }
-        var key = InputConstants.Type.MOUSE.getOrCreate(button);
         if ((StreakClient.remotePhase() == RemotePhase.GUNSHIP || StreakClient.remotePhase().groundControl()) && CANNON.isActiveAndMatches(key)) {
             StreakNetwork.cycleCannon();
             event.setCanceled(true);
@@ -134,6 +134,7 @@ public final class ClientRewardInput {
         var client = Minecraft.getInstance();
         if (client.screen != null) return;
         var key = InputConstants.getKey(event.getKey(), event.getScanCode());
+        if (event.getAction() == GLFW.GLFW_PRESS && stowForItemSwitch(client, key)) return;
         if (RewardCallInClient.guiding() && GUIDE_AIM.isActiveAndMatches(key)) {
             setGuideAim(event.getAction() != GLFW.GLFW_RELEASE);
             return;
@@ -150,6 +151,14 @@ public final class ClientRewardInput {
         }
     }
 
+    private static boolean stowForItemSwitch(Minecraft client, InputConstants.Key key) {
+        if (client.options.keySwapOffhand.isActiveAndMatches(key)) return RewardCallInClient.stowGuide();
+        for (var slot : client.options.keyHotbarSlots) {
+            if (slot.isActiveAndMatches(key)) return RewardCallInClient.stowGuide();
+        }
+        return false;
+    }
+
     private static boolean resumeRover(InputConstants.Key key) {
         if (!ROVER_RESUME.isActiveAndMatches(key)) return false;
         StreakClient.resumeRover();
@@ -164,9 +173,11 @@ public final class ClientRewardInput {
         return false;
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    @SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
     public static void scroll(InputEvent.MouseScrollingEvent event) {
-        if (locked && Minecraft.getInstance().screen == null) event.setCanceled(true);
+        if (Minecraft.getInstance().screen != null) return;
+        if (event.getScrollDelta() != 0 && RewardCallInClient.stowGuide()) return;
+        if (locked) event.setCanceled(true);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -175,6 +186,7 @@ public final class ClientRewardInput {
         var keys = Minecraft.getInstance().options;
         clearClicks(keys.keyInventory);
         clearClicks(keys.keyDrop);
+        if (RewardCallInClient.guiding()) return;
         clearClicks(keys.keySwapOffhand);
         for (KeyMapping slot : keys.keyHotbarSlots) clearClicks(slot);
     }

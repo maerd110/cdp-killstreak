@@ -21,6 +21,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
@@ -51,7 +52,6 @@ public final class StreakService {
     static final int GUNSHIP_FLYBY_TICKS = GUNSHIP_TAIL_TICKS + GUNSHIP_TRACK_TICKS;
     static final int GUNSHIP_CONSOLE_TICKS = 62;
     static final int GUNSHIP_INTRO_TICKS = GUNSHIP_FLYBY_TICKS + GUNSHIP_CONSOLE_TICKS + 6;
-    private static final int GUIDE_READY_TICKS = 12;
     private static final int ATTACK_SHOT_INTERVAL = 4;
     private static final Map<UUID, PlayerState> PLAYERS = new HashMap<>();
     private static final Map<UUID, Flight> FLIGHTS = new HashMap<>();
@@ -64,7 +64,12 @@ public final class StreakService {
 
     record MatchKey(RoomId room, UUID generation) {}
     record Match(ModeRoomReadPort room, MatchKey key, String team) {}
-    private record Deployment(ServerPlayer owner, MatchKey match, StreakRewards.Reward reward, int slot, int activateAt) {}
+    private record Deployment(ServerPlayer owner, MatchKey match, StreakRewards.Reward reward, int slot,
+                              int hotbarSlot, Item heldItem, int activateAt, int guideRequest) {
+        boolean switchedItem() {
+            return owner.getInventory().selected != hotbarSlot || owner.getMainHandItem().getItem() != heldItem;
+        }
+    }
 
     private static final class PlayerState {
         final MatchKey match;
@@ -376,18 +381,25 @@ public final class StreakService {
                 flight.aircraft instanceof BombDrone drone ? drone.pilotVelocity() : flight.cruiseVelocity, flight.aircraft.getYRot()));
     }
 
-    static void use(ServerPlayer player, int slot) {
+    static void use(ServerPlayer player, int slot, int guideRequest) {
+        if (guideRequest < 0) return;
+        if (!tryUse(player, slot, guideRequest) && guideRequest > 0) {
+            StreakNetwork.sendCallIn(player, StreakRewards.MORTAR.id(), 0, guideRequest);
+        }
+    }
+
+    private static boolean tryUse(ServerPlayer player, int slot, int guideRequest) {
         Match current = match(player);
-        if (current == null || !canPilot(player, current) || RewardControlLock.locked(player)) return;
+        if (current == null || !canPilot(player, current) || RewardControlLock.locked(player)) return false;
         int now = player.server.getTickCount();
         PlayerState state = PLAYERS.get(player.getUUID());
         Flight flight = FLIGHTS.get(player.getUUID());
         if (flight != null) {
-            if (state != null && flight.phase == RemotePhase.ROVER_AUTO && slot == flight.slot
+            if (guideRequest == 0 && state != null && flight.phase == RemotePhase.ROVER_AUTO && slot == flight.slot
                     && now >= flight.switchReady && validFlight(player, current, flight, now)) {
                 if (flight.aircraft.distanceToSqr(player) > flight.range * flight.range) {
                     player.displayClientMessage(Component.translatable("message.cdp_killstreak.rover_range"), true);
-                    return;
+                    return false;
                 }
                 flight.phase = RemotePhase.ROVER;
                 flight.cannon = 0;
@@ -399,17 +411,21 @@ public final class StreakService {
                 RewardControlLock.acquire(player, true);
                 sendView(player, state, flight, now);
                 sendFlightFrame(flight, true);
+                return true;
             }
-            return;
+            return false;
         }
-        if (state == null || !state.match.equals(current.key()) || slot < 0 || slot >= state.slots.size()) return;
+        if (state == null || !state.match.equals(current.key()) || slot < 0 || slot >= state.slots.size()) return false;
         refreshSlots(state);
         var reward = StreakRewards.byId(state.slots.get(slot)).orElse(null);
-        if (reward == null || !reward.enabled() || !state.available.contains(reward.id())) return;
+        if (reward == null || !reward.enabled() || !state.available.contains(reward.id())) return false;
+        if ((reward.presentation() == RewardPresentation.GUIDE) != (guideRequest > 0)) return false;
         RewardControlLock.acquire(player, reward.presentation().locksMovement);
-        int ready = reward.presentation() == RewardPresentation.GUIDE ? GUIDE_READY_TICKS : reward.presentation().ticks;
-        DEPLOYMENTS.put(player.getUUID(), new Deployment(player, current.key(), reward, slot, now + ready));
-        StreakNetwork.sendCallIn(player, reward.id(), reward.presentation().ticks);
+        int ready = reward.presentation().ticks;
+        DEPLOYMENTS.put(player.getUUID(), new Deployment(player, current.key(), reward, slot,
+                player.getInventory().selected, player.getMainHandItem().getItem(), now + ready, guideRequest));
+        StreakNetwork.sendCallIn(player, reward.id(), ready, guideRequest);
+        return true;
     }
 
     private static void finishDeployment(ServerPlayer player, PlayerState state, Match current, int now) {
@@ -423,7 +439,7 @@ public final class StreakService {
             return;
         }
         if (reward.presentation() == RewardPresentation.GUIDE) {
-            if (now >= deployment.activateAt() + reward.presentation().ticks - GUIDE_READY_TICKS) stopDeployment(player, true);
+            if (deployment.switchedItem()) stopDeployment(player, true);
             return;
         }
         if (now < deployment.activateAt()) return;
@@ -456,7 +472,7 @@ public final class StreakService {
         GUIDE_AIM.remove(player.getUUID());
         if (deployment == null) return;
         RewardControlLock.release(deployment.owner());
-        if (notify) StreakNetwork.sendCallIn(player, deployment.reward().id(), 0);
+        if (notify) StreakNetwork.sendCallIn(player, deployment.reward().id(), 0, deployment.guideRequest());
     }
 
     static void primary(ServerPlayer player, RemotePhase expected) {
@@ -495,24 +511,35 @@ public final class StreakService {
         if (state != null) sendView(player, state, flight, now);
     }
 
-    private static void confirmGuide(ServerPlayer player) {
+    private static Deployment activeGuide(ServerPlayer player) {
         var deployment = DEPLOYMENTS.get(player.getUUID());
+        return deployment != null && deployment.owner() == player && deployment.reward().presentation() == RewardPresentation.GUIDE
+                ? deployment : null;
+    }
+
+    static void stowGuide(ServerPlayer player) {
+        if (activeGuide(player) != null) stopDeployment(player, true);
+    }
+
+    private static void confirmGuide(ServerPlayer player) {
+        var deployment = activeGuide(player);
+        if (deployment == null) return;
+        if (deployment.switchedItem()) {
+            stopDeployment(player, true);
+            return;
+        }
         var state = PLAYERS.get(player.getUUID());
         var current = match(player);
         int now = player.server.getTickCount();
-        if (!GUIDE_AIM.contains(player.getUUID()) || deployment == null || state == null || current == null || deployment.owner() != player
-                || deployment.reward().presentation() != RewardPresentation.GUIDE || !current.key().equals(deployment.match())
+        if (!GUIDE_AIM.contains(player.getUUID()) || state == null || current == null || !current.key().equals(deployment.match())
                 || !canPilot(player, current) || now < deployment.activateAt()
-                || now >= deployment.activateAt() + RewardPresentation.GUIDE.ticks - GUIDE_READY_TICKS
                 || !deployment.reward().enabled() || !state.available.contains(deployment.reward().id())
                 || !deployment.reward().id().toString().equals(BackpackRewards.slots(state.backpack).get(deployment.slot()))) return;
         activateDeployment(player, state, current, now, deployment);
     }
 
     static void aimGuide(ServerPlayer player, boolean held) {
-        var deployment = DEPLOYMENTS.get(player.getUUID());
-        if (held && deployment != null && deployment.owner() == player
-                && deployment.reward().presentation() == RewardPresentation.GUIDE) GUIDE_AIM.add(player.getUUID());
+        if (held && activeGuide(player) != null) GUIDE_AIM.add(player.getUUID());
         else GUIDE_AIM.remove(player.getUUID());
     }
 
