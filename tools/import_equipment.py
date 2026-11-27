@@ -7,6 +7,7 @@ import struct
 from collections import defaultdict
 from pathlib import Path
 
+from gunship_barrels import refine_gunship
 from import_hind import normal
 
 ASSETS = Path(__file__).resolve().parents[1] / "src/main/resources/assets/cdp_killstreak"
@@ -118,6 +119,7 @@ def main():
     aircraft_roots = dict(zip(("左内四叶螺旋桨", "左外四叶螺旋桨", "右内四叶螺旋桨", "右外四叶螺旋桨"), rotors))
     aircraft_roots["AC-130U · SPOOKY"] = "body"
     export(args.gunship, "ac130u", aircraft_roots, ("body", *rotors, "light", "medium", "heavy"), aircraft, aircraft_part, args.assets)
+    refine_gunship(args.assets)
     export(args.tablet, "r12_tablet", {"三防战术平板 · R12": "body", "触控笔 · Stylus": "stylus"},
            ("body", "stylus"), tablet, lambda part, name: None if name.startswith("触屏 · ") else part, args.assets)
     import_rover(args.rover, args.assets)
