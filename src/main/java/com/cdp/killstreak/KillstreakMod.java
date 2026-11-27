@@ -1,6 +1,8 @@
 package com.cdp.killstreak;
 
 import com.phasetranscrystal.fpsmatch.common.item.FPSMCreativeModeTabRegister;
+import com.tacz.guns.api.item.builder.AmmoItemBuilder;
+import com.tacz.guns.init.ModCreativeTabs;
 import net.minecraft.commands.Commands;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
@@ -85,6 +87,11 @@ public final class KillstreakMod {
 
     private static void creativeTab(BuildCreativeModeTabContentsEvent event) {
         if (FPSMCreativeModeTabRegister.CODPATTERN_TOOLS_AND_ITEMS_KEY.equals(event.getTabKey())) event.accept(CONFIG_TOOL.get());
+        // TaCZ lists every ammo index here, including the gunship's render-only ammo.
+        if (ModList.get().isLoaded("tacz") && event.getTab() == ModCreativeTabs.AMMO_TAB.get()) {
+            event.getEntries().remove(AmmoItemBuilder.create().setId(AircraftWeapons.GUNSHIP_ROUND_AMMO).build());
+            event.getEntries().remove(AmmoItemBuilder.create().setId(AircraftWeapons.GUNSHIP_SHELL_AMMO).build());
+        }
     }
 
     private static void commands(RegisterCommandsEvent event) {

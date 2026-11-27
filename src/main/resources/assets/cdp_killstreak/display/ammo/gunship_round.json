@@ -1,0 +1,14 @@
+{
+  "slot": "minecraft:item/gold_nugget",
+  "entity": {
+    "model": "cdp_killstreak:ammo_entity/gunship_round",
+    "texture": "minecraft:block/gold_block"
+  },
+  "particle": {
+    "name": "mycelium",
+    "delta": [0, 0, 0],
+    "speed": 0.0,
+    "life_time": 50,
+    "count": 75
+  }
+}

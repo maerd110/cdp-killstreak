@@ -31,6 +31,8 @@ import java.util.List;
 
 final class AircraftWeapons {
     static final String REWARD_ROUND = "cdp_killstreak.round";
+    static final ResourceLocation GUNSHIP_ROUND_AMMO = KillstreakMod.id("gunship_round");
+    static final ResourceLocation GUNSHIP_SHELL_AMMO = KillstreakMod.id("gunship_shell");
     static final int HELICOPTER = -2;
     static final ResourceLocation MACHINE_GUN_DISPLAY = new ResourceLocation("tacz", "m4a1");
     private static final List<Round> GUNSHIP_ROUNDS = new ArrayList<>();
@@ -102,11 +104,15 @@ final class AircraftWeapons {
             setPos(origin);
             getPersistentData().putBoolean(REWARD_ROUND, true);
             TaczBulletAccess nativeBullet = (TaczBulletAccess) (EntityKineticBullet) this;
-            nativeBullet.killstreak$setAmmo(new ResourceLocation("tacz", weapon >= 1 ? "rpg_rocket" : weapon == 0 ? "50bmg" : "556x45"));
+            nativeBullet.killstreak$setAmmo(switch (weapon) {
+                case 0 -> GUNSHIP_ROUND_AMMO;
+                case 1, 2 -> GUNSHIP_SHELL_AMMO;
+                default -> new ResourceLocation("tacz", "556x45");
+            });
             var gun = weapon >= 1 ? new ResourceLocation("tacz", "rpg7") : MACHINE_GUN_DISPLAY;
             nativeBullet.killstreak$setGun(gun);
             nativeBullet.killstreak$setDisplay(DefaultAssets.DEFAULT_GUN_DISPLAY_ID);
-            nativeBullet.killstreak$setTracer(true);
+            nativeBullet.killstreak$setTracer(weapon < 0);
             nativeBullet.killstreak$setFriction(0);
             nativeBullet.killstreak$setLife(Integer.MAX_VALUE);
         }

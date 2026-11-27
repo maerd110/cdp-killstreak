@@ -1,0 +1,14 @@
+{
+  "slot": "minecraft:item/gold_nugget",
+  "entity": {
+    "model": "cdp_killstreak:ammo_entity/gunship_round",
+    "texture": "minecraft:block/gold_block"
+  },
+  "particle": {
+    "name": "campfire_signal_smoke",
+    "delta": [0, 0, 0],
+    "speed": 0.005,
+    "life_time": 100,
+    "count": 10
+  }
+}
