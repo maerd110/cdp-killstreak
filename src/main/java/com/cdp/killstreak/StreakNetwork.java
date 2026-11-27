@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.ArrayList;
 
 final class StreakNetwork {
-    private static final String VERSION = "26";
+    private static final String VERSION = "27";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(KillstreakMod.id("play"),
             () -> VERSION, VERSION::equals, VERSION::equals);
 

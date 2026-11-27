@@ -13,6 +13,7 @@ final class RoverAutopilot {
     private static final double HOLD_RANGE = 9;
 
     private ServerPlayer target;
+    private Vec3 shotOffset;
     private Path route;
     private int nextPlan;
 
@@ -22,6 +23,7 @@ final class RoverAutopilot {
         var level = owner.serverLevel();
         Vec3 feet = rover.position();
         Vec3 gun = RoverMotion.gunPosition(feet, rover.getYRot(), rover.turretYaw());
+        var previousTarget = target;
         if (!eligible(target, match, bounds, rover, owner, range)) {
             if (target != null) nextPlan = 0;
             target = null;
@@ -30,6 +32,7 @@ final class RoverAutopilot {
             selectRoute(rover, owner, match, bounds, range, level);
             nextPlan = now + (target == null ? 14 : 8);
         }
+        if (target != previousTarget) shotOffset = null;
 
         boolean visible = target != null && SupportService.clearShot(level, rover, gun, target.getBoundingBox().getCenter());
         Vec3 aim = visible ? target.getBoundingBox().getCenter().subtract(gun) : Vec3.ZERO;
@@ -37,20 +40,30 @@ final class RoverAutopilot {
         boolean hold = visible && aim.horizontalDistanceSqr() <= HOLD_RANGE * HOLD_RANGE;
         Vec3 travel = hold ? Vec3.ZERO : waypoint != null ? waypoint.subtract(feet)
                 : visible ? aim : Vec3.ZERO;
-        Vec3 facing = visible ? aim : travel;
-        float yaw = rover.turretYaw();
-        float pitch = visible ? (float) Math.toDegrees(Math.atan2(-aim.y, aim.horizontalDistance())) : 0;
-        float desiredYaw = facing.horizontalDistanceSqr() < .001 ? yaw
-                : (float) Math.toDegrees(Math.atan2(-facing.x, facing.z));
-        yaw = Mth.approachDegrees(yaw, desiredYaw, 15);
-        pitch = Mth.approach(rover.getXRot(), pitch, 12);
+        float travelYaw = travel.horizontalDistanceSqr() < .001 ? rover.turretYaw()
+                : (float) Math.toDegrees(Math.atan2(-travel.x, travel.z));
         float turn = travel.horizontalDistanceSqr() < .001 ? 0
-                : Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-travel.x, travel.z)) - rover.getYRot());
+                : Mth.wrapDegrees(travelYaw - rover.getYRot());
         int buttons = (travel.horizontalDistanceSqr() > .001 && Math.abs(turn) < 62 ? 1 : 0)
                 | (turn > 3.1f ? 8 : turn < -3.1f ? 4 : 0);
-        var input = new StreakNetwork.PilotInput(0, buttons, yaw, pitch);
-        return new Drive(input, visible && Math.abs(Mth.wrapDegrees(yaw - desiredYaw)) < 8 ? target : null);
+        return new Drive(new StreakNetwork.PilotInput(0, buttons, travelYaw, 0), visible ? target : null);
     }
+
+    boolean aim(BombDrone rover, Drive drive) {
+        if (drive.target() == null) {
+            rover.turnTurretToward(Vec3.directionFromRotation(0, drive.input().yaw()), drive.input().yaw());
+            return false;
+        }
+        var gun = RoverMotion.gunPosition(rover.position(), rover.getYRot(), rover.turretYaw());
+        var bounds = drive.target().getBoundingBox();
+        // Keep one aim point per shot so misses also follow the visible barrel.
+        if (shotOffset == null) shotOffset = HindRig.aimOffset(gun, bounds, rover.getRandom());
+        Vec3 aim = bounds.getCenter().add(shotOffset).subtract(gun);
+        return rover.turnTurretToward(aim, rover.turretYaw())
+                && SupportService.clearShot((ServerLevel) rover.level(), rover, gun, bounds.getCenter());
+    }
+
+    void shotFired() { shotOffset = null; }
 
     private void selectRoute(BombDrone rover, ServerPlayer owner, StreakService.Match match, AABB bounds,
                              int range, ServerLevel level) {

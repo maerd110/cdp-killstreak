@@ -35,22 +35,19 @@ final class BombDroneRenderer extends EntityRenderer<BombDrone> {
         if (pilotView && !drone.rover()) return;
         pose.pushPose();
         if (drone.rover()) {
-            float hull = yaw, turret = drone.turretYaw(partialTick);
+            float hull = yaw;
             var wheels = drone.wheels();
-            float pitch = Mth.lerp(partialTick, drone.xRotO, drone.getXRot());
             if (pilotView) {
                 var base = DroneCamera.roverRenderBase();
                 var correction = base.subtract(drone.getPosition(partialTick));
                 pose.translate(correction.x, correction.y, correction.z);
                 hull = DroneCamera.roverHullYaw();
-                turret = DroneCamera.viewYaw();
-                var sight = RoverMotion.gunDirection(drone, base, hull, turret, DroneCamera.viewPitch());
-                pitch = (float) Math.toDegrees(Math.atan2(-sight.y, sight.horizontalDistance()));
                 wheels = DroneCamera.roverWheels();
             }
             pose.mulPose(Axis.YP.rotationDegrees(-hull));
-            EquipmentModel.drawRover(new RewardMeshes(blocks, pose, buffers, light), Mth.wrapDegrees(turret - hull),
-                    pitch, drone.recoil(partialTick), wheels, partialTick);
+            EquipmentModel.drawRover(new RewardMeshes(blocks, pose, buffers, light),
+                    Mth.wrapDegrees(drone.turretYaw(partialTick) - hull), drone.turretPitch(partialTick),
+                    drone.recoil(partialTick), wheels, partialTick);
             pose.popPose();
             if (!pilotView) super.render(drone, yaw, partialTick, pose, buffers, light);
             return;

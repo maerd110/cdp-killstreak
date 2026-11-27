@@ -18,8 +18,10 @@ import net.minecraftforge.network.NetworkHooks;
 
 public final class BombDrone extends Mob {
     private static final EntityDataAccessor<Float> TURRET_YAW = SynchedEntityData.defineId(BombDrone.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> TURRET_PITCH = SynchedEntityData.defineId(BombDrone.class, EntityDataSerializers.FLOAT);
     private final RoverMotion.Wheels wheels = new RoverMotion.Wheels();
     private float renderedTurretYaw, lastTurretYaw;
+    private float renderedTurretPitch, lastTurretPitch;
     private boolean turretInitialized;
     private Vec3 pilotVelocity = Vec3.ZERO;
     private int firedAt = -100;
@@ -36,8 +38,7 @@ public final class BombDrone extends Mob {
     void pilot(StreakNetwork.PilotInput input, AABB bounds, Vec3 owner, int range) {
         setYRot(rover() ? RoverMotion.steer(getYRot(), input) : input.yaw());
         setYHeadRot(getYRot());
-        if (rover()) entityData.set(TURRET_YAW, input.yaw());
-        setXRot(input.pitch());
+        if (!rover()) setXRot(input.pitch());
         var step = motion(position(), pilotVelocity, getYRot(), input, bounds, owner, range);
         pilotVelocity = step.velocity();
         Vec3 next = step.position();
@@ -50,22 +51,40 @@ public final class BombDrone extends Mob {
     @Override protected void defineSynchedData() {
         super.defineSynchedData();
         entityData.define(TURRET_YAW, 0f);
+        entityData.define(TURRET_PITCH, 0f);
     }
 
     @Override public void tick() {
         super.tick();
         if (!level().isClientSide || !rover()) return;
         wheels.move(position(), getYRot());
-        float yaw = turretYaw();
-        if (!turretInitialized) renderedTurretYaw = yaw;
-        lastTurretYaw = renderedTurretYaw;
-        renderedTurretYaw = yaw;
+        lastTurretYaw = turretInitialized ? renderedTurretYaw : turretYaw();
+        lastTurretPitch = turretInitialized ? renderedTurretPitch : turretPitch();
+        renderedTurretYaw = turretYaw();
+        renderedTurretPitch = turretPitch();
         turretInitialized = true;
     }
 
-    void setTurretYaw(float yaw) { entityData.set(TURRET_YAW, yaw); }
+    void followSight(StreakNetwork.PilotInput input) {
+        turnTurretToward(RoverMotion.desiredGunDirection(this, input.yaw(), input.pitch()), input.yaw());
+    }
+
+    boolean turnTurretToward(Vec3 aim, float fallbackYaw) {
+        float yaw = aim.horizontalDistanceSqr() < 1e-8 ? fallbackYaw : (float) Math.toDegrees(Math.atan2(-aim.x, aim.z));
+        float pitch = (float) Math.toDegrees(Math.atan2(-aim.y, aim.horizontalDistance()));
+        setTurretAngles(RoverMotion.traverseYaw(turretYaw(), yaw), RoverMotion.traversePitch(turretPitch(), pitch));
+        return Math.abs(Mth.wrapDegrees(turretYaw() - yaw)) < .001f && Math.abs(turretPitch() - pitch) < .001f;
+    }
+
+    void setTurretAngles(float yaw, float pitch) {
+        entityData.set(TURRET_YAW, yaw);
+        entityData.set(TURRET_PITCH, pitch);
+    }
+
     float turretYaw() { return entityData.get(TURRET_YAW); }
-    float turretYaw(float partial) { return Mth.rotLerp(partial, lastTurretYaw, renderedTurretYaw); }
+    float turretPitch() { return entityData.get(TURRET_PITCH); }
+    float turretYaw(float partial) { return turretInitialized ? Mth.rotLerp(partial, lastTurretYaw, renderedTurretYaw) : turretYaw(); }
+    float turretPitch(float partial) { return turretInitialized ? Mth.lerp(partial, lastTurretPitch, renderedTurretPitch) : turretPitch(); }
     RoverMotion.Wheels wheels() { return wheels; }
 
     Vec3 pilotVelocity() { return pilotVelocity; }

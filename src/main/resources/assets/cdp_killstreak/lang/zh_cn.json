@@ -128,6 +128,7 @@
   "reward.cdp_killstreak.rover": "遥控战车",
   "hud.cdp_killstreak.rover.feed": "战车 · 光电",
   "hud.cdp_killstreak.rover.manual": "手动操控",
+  "hud.cdp_killstreak.rover.barrel": "炮口指向",
   "hud.cdp_killstreak.rover.resume": "战车自主索敌 · %2$s 秒 · [%1$s] 接管",
   "hud.cdp_killstreak.rover.switch": "[%s] 自主索敌并退出",
   "key.cdp_killstreak.rover_resume": "重新接管遥控战车",

@@ -1,6 +1,7 @@
 package com.cdp.killstreak;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
@@ -19,6 +20,9 @@ final class RoverMotion {
     private static final double OPTIC_SETBACK = 1.80;
 
     static final double MUZZLE_DISTANCE = 13.643 * MODEL_UNIT;
+    static final double SIGHT_DISTANCE = 96;
+    private static final float TURRET_YAW_PER_TICK = 120f / 20;
+    private static final float TURRET_PITCH_PER_TICK = 90f / 20;
 
     private RoverMotion() {}
 
@@ -35,19 +39,25 @@ final class RoverMotion {
                 .subtract(Vec3.directionFromRotation(0, turretYaw).scale(TURRET_OFFSET)).add(0, GUN_HEIGHT, 0);
     }
 
-    static Vec3 gunDirection(Entity rover, Vec3 base, float hullYaw, float yaw, float pitch) {
-        Vec3 optic = opticPosition(rover, base, yaw);
-        Vec3 sight = Vec3.directionFromRotation(pitch, yaw);
-        // Converge on nearby surfaces to compensate for the raised optic.
-        Vec3 end = optic.add(sight.scale(24));
-        var level = rover.level();
-        var hit = level.hasChunkAt(BlockPos.containing(end))
-                ? level.clip(new ClipContext(optic, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, rover)) : null;
-        Vec3 gun = gunPosition(base, hullYaw, yaw);
-        Vec3 target = hit != null && hit.getType() == HitResult.Type.BLOCK ? hit.getLocation() : end;
+    static Vec3 desiredGunDirection(BombDrone rover, float viewYaw, float viewPitch) {
+        Vec3 optic = opticPosition(rover, rover.position(), viewYaw);
+        Vec3 sight = Vec3.directionFromRotation(viewPitch, viewYaw);
+        Vec3 end = optic.add(sight.scale(SIGHT_DISTANCE));
+        var terrain = new AircraftWeapons.LoadedTerrain((ServerLevel) rover.level());
+        var hit = terrain.clip(new ClipContext(optic, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, rover));
+        Vec3 gun = gunPosition(rover.position(), rover.getYRot(), rover.turretYaw());
+        Vec3 target = hit.getType() == HitResult.Type.BLOCK ? hit.getLocation() : end;
         // A surface behind the muzzle may be visible to the optic. Keep the barrel facing forward.
         Vec3 aim = target.subtract(gun);
         return aim.dot(sight) > MUZZLE_DISTANCE + .02 ? aim.normalize() : sight;
+    }
+
+    static float traverseYaw(float current, float target) {
+        return Mth.wrapDegrees(Mth.approachDegrees(current, target, TURRET_YAW_PER_TICK));
+    }
+
+    static float traversePitch(float current, float target) {
+        return Mth.approach(current, Mth.clamp(target, -90f, 90f), TURRET_PITCH_PER_TICK);
     }
 
     static float steer(float yaw, StreakNetwork.PilotInput input) {

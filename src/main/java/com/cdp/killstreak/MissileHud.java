@@ -56,6 +56,8 @@ final class MissileHud {
         if (rover) {
             var mode = Component.translatable("hud.cdp_killstreak.rover.manual");
             g.drawString(font, mode, margin + 6, cy, edge);
+            RoverSightHud.diamond(g, margin + 10, cy + 17);
+            g.drawString(font, Component.translatable("hud.cdp_killstreak.rover.barrel"), margin + 18, cy + 13, RoverSightHud.AMBER);
         } else {
             drawGauge(g, margin + 6, cy - 31, label("altitude"), altitude < 0 ? "—" : Math.max(0, altitude) + " b",
                     Math.max(0, altitude) / 95f, false, edge);
@@ -72,6 +74,7 @@ final class MissileHud {
             action = StreakClient.remoteWeapon() == 1 ? modeSwitch : action.copy().append("   ").append(modeSwitch);
         }
         g.drawCenteredString(font, action, cx, height - 23, edge);
+        if (rover) RoverSightHud.draw(g);
     }
 
     private static void videoNoise(GuiGraphics g, int width, int height) {

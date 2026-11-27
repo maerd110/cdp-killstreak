@@ -216,7 +216,7 @@ public final class DroneCamera {
             hullYaw = lastHullYaw = currentHullYaw = renderedHullYaw = frame.hullYaw();
             roverWheels.reset(position, hullYaw, rover.wheels());
             viewYaw = rover.turretYaw();
-            viewPitch = rover.getXRot();
+            viewPitch = rover.turretPitch();
         }
         KeyMapping.setAll();
     }

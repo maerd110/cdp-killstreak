@@ -291,11 +291,16 @@ public final class StreakService {
             if (flight.phase == RemotePhase.ROVER_AUTO) {
                 var drive = flight.autopilot.drive(drone, player, current, flight.bounds, flight.range, now);
                 moveDrone(flight, drone, current, drive.input(), now);
-                if (drive.target() != null) fireDrone(current, flight, drive.input(), now, drive.target());
+                if (flight.autopilot.aim(drone, drive) && fireDrone(current, flight, drive.input(), now)) {
+                    flight.autopilot.shotFired();
+                }
                 return true;
             } else {
                 moveDrone(flight, drone, current, input, now);
-                if (flight.phase.groundControl()) flight.speed = (float) drone.pilotVelocity().horizontalDistance();
+                if (flight.phase.groundControl()) {
+                    drone.followSight(input);
+                    flight.speed = (float) drone.pilotVelocity().horizontalDistance();
+                }
                 if (flight.phase.burstWeapon() && input.firing()) fireDrone(current, flight, input, now);
             }
         } else if (flight.aircraft instanceof SupportAircraft craft) {
@@ -388,7 +393,8 @@ public final class StreakService {
                 flight.cannon = 0;
                 flight.autopilot = null;
                 flight.switchReady = now + 7;
-                flight.input = new StreakNetwork.PilotInput(0, 0, ((BombDrone) flight.aircraft).turretYaw(), flight.aircraft.getXRot());
+                var rover = (BombDrone) flight.aircraft;
+                flight.input = new StreakNetwork.PilotInput(0, 0, rover.turretYaw(), rover.turretPitch());
                 flight.inputTick = now;
                 RewardControlLock.acquire(player, true);
                 sendView(player, state, flight, now);
@@ -551,30 +557,21 @@ public final class StreakService {
         flight.inputTick = player.server.getTickCount();
     }
 
-    private static void fireDrone(Match current, Flight flight, StreakNetwork.PilotInput input, int now) {
-        fireDrone(current, flight, input, now, null);
-    }
-
-    private static void fireDrone(Match current, Flight flight, StreakNetwork.PilotInput input, int now, ServerPlayer target) {
-        if (flight.ammo <= 0 || now < flight.nextShot) return;
-        boolean rover = flight.aircraft instanceof BombDrone drone && drone.rover();
-        Vec3 direction = Vec3.directionFromRotation(input.pitch(), input.yaw());
-        Vec3 from = rover ? RoverMotion.gunPosition(flight.aircraft.position(), flight.aircraft.getYRot(), input.yaw())
-                : flight.aircraft.getBoundingBox().getCenter();
+    private static boolean fireDrone(Match current, Flight flight, StreakNetwork.PilotInput input, int now) {
+        if (flight.ammo <= 0 || now < flight.nextShot || !(flight.aircraft instanceof BombDrone drone)) return false;
+        boolean rover = drone.rover();
+        float yaw = rover ? drone.turretYaw() : input.yaw();
+        float pitch = rover ? drone.turretPitch() : input.pitch();
+        Vec3 direction = Vec3.directionFromRotation(pitch, yaw);
+        Vec3 from = rover ? RoverMotion.gunPosition(drone.position(), drone.getYRot(), yaw) : drone.getBoundingBox().getCenter();
         var level = flight.owner.serverLevel();
-        if (target != null) {
-            var hitbox = target.getBoundingBox();
-            if (!SupportService.clearShot(level, flight.aircraft, from, hitbox.getCenter())) return;
-            direction = HindRig.aim(from, hitbox, level.random);
-        } else if (rover) {
-            direction = RoverMotion.gunDirection(flight.aircraft, flight.aircraft.position(), flight.aircraft.getYRot(), input.yaw(), input.pitch());
-        }
         Vec3 muzzle = from.add(direction.scale(rover ? RoverMotion.MUZZLE_DISTANCE : .55));
-        if (rover && !SupportService.clearShot(level, flight.aircraft, from, muzzle)) return;
-        if (!AircraftWeapons.fire(flight.owner, current, flight.aircraft, muzzle, direction, -1, (float) flight.damage, 0)) return;
+        if (rover && !SupportService.clearShot(level, flight.aircraft, from, muzzle)) return false;
+        if (!AircraftWeapons.fire(flight.owner, current, flight.aircraft, muzzle, direction, -1, (float) flight.damage, 0)) return false;
         flight.ammo--;
         if (flight.ammo == 0) flight.expires = Math.min(flight.expires, now + 10);
         flight.nextShot = now + ATTACK_SHOT_INTERVAL;
+        return true;
     }
 
     private static void sendMissileTargets(Match current, Flight flight) {
@@ -622,7 +619,7 @@ public final class StreakService {
             Vec3 feet = ground.getLocation();
             if (!SupportService.clearShot(level, player, player.getEyePosition(), feet.add(0, .43, 0))) continue;
             rover.moveTo(feet.x, feet.y, feet.z, player.getYRot(), 0);
-            rover.setTurretYaw(player.getYRot());
+            rover.setTurretAngles(player.getYRot(), 0);
             if (!level.noCollision(rover, rover.getBoundingBox()) || !level.addFreshEntity(rover)) continue;
             setAircraftHealth(rover, KillstreakConfig.ROVER_HEALTH.get());
             RewardControlLock.acquire(player, true);

@@ -128,6 +128,7 @@
   "reward.cdp_killstreak.rover": "Remote combat rover",
   "hud.cdp_killstreak.rover.feed": "ROVER // OPTICAL",
   "hud.cdp_killstreak.rover.manual": "MANUAL",
+  "hud.cdp_killstreak.rover.barrel": "BARREL AIM",
   "hud.cdp_killstreak.rover.resume": "Rover hunting · %2$s s · [%1$s] Take control",
   "hud.cdp_killstreak.rover.switch": "[%s] Hunt autonomously and exit",
   "key.cdp_killstreak.rover_resume": "Retake rover control",

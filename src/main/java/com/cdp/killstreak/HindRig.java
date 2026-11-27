@@ -18,11 +18,15 @@ final class HindRig {
     }
 
     static Vec3 aim(Vec3 muzzle, AABB target, RandomSource random) {
+        return target.getCenter().add(aimOffset(muzzle, target, random)).subtract(muzzle).normalize();
+    }
+
+    static Vec3 aimOffset(Vec3 muzzle, AABB target, RandomSource random) {
+        if (random.nextFloat() < .90f) return Vec3.ZERO;
         Vec3 path = target.getCenter().subtract(muzzle);
-        if (random.nextFloat() < .90f) return path.normalize();
         Vec3 sideways = path.horizontalDistanceSqr() < 1e-6 ? new Vec3(1, 0, 0)
                 : new Vec3(path.z, 0, -path.x).normalize();
         double miss = Math.max(.8, Math.max(target.getXsize(), target.getZsize()) * 1.25);
-        return path.add(sideways.scale(random.nextBoolean() ? miss : -miss)).normalize();
+        return sideways.scale(random.nextBoolean() ? miss : -miss);
     }
 }
