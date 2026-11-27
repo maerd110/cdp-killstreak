@@ -225,9 +225,12 @@ final class AircraftWeapons {
         }
     }
 
-    private record LoadedTerrain(ServerLevel level) implements BlockGetter {
+    record LoadedTerrain(ServerLevel level, double ceiling) implements BlockGetter {
+        LoadedTerrain(ServerLevel level) { this(level, level.getMaxBuildHeight()); }
+
         @Override public BlockEntity getBlockEntity(BlockPos pos) { return null; }
         @Override public BlockState getBlockState(BlockPos pos) {
+            if (pos.getY() >= ceiling) return Blocks.AIR.defaultBlockState();
             var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
             return chunk == null ? Blocks.AIR.defaultBlockState() : chunk.getBlockState(pos);
         }

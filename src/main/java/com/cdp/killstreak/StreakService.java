@@ -143,9 +143,7 @@ public final class StreakService {
 
     private record OwnBlast(ServerPlayer target, DamageSource source) {}
 
-    static void hurtByOwnBlast(ServerPlayer player, float amount) {
-        // A blast credited to its operator is rejected as friendly fire in some CDP modes.
-        DamageSource source = player.damageSources().explosion(null, null);
+    static void hurtByOwnBlast(ServerPlayer player, DamageSource source, float amount) {
         OwnBlast previous = OWN_BLAST.get();
         OWN_BLAST.set(new OwnBlast(player, source));
         try {

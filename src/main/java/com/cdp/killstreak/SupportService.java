@@ -5,12 +5,17 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.level.TicketType;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Marker;
-import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
@@ -21,16 +26,12 @@ import net.minecraft.util.Mth;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.function.DoubleSupplier;
 
 final class SupportService {
     private static final List<Barrage> BARRAGES = new ArrayList<>();
     private static final List<Helicopter> HELICOPTERS = new ArrayList<>();
-    private static final int WAVE_INTERVAL = 34;
-    private static final int MORTAR_TRAVEL = 26;
     private static final int HELICOPTER_HOLD_TICKS = 120;
     private static final int HELICOPTER_FIRE_INTERVAL = 4;
     private static final double HELICOPTER_RELOCATE_RADIUS = 64;
@@ -60,185 +61,193 @@ final class SupportService {
         }
     }
 
-    private static final double JET_SPEED = 3.85;
-    private static final double JET_OUTSIDE_MARGIN = 64;
-    private static final TicketType<Integer> STRIKE_ROUTE = TicketType.create("cdp_killstreak_strike", Integer::compare, 40);
-
-    record StrikeRoute(Vec3 release, Vec3 velocity, int approachTicks, int departureTicks) {
-        Vec3 at(int age) { return release.add(velocity.scale(age - approachTicks)); }
-    }
-
-    static StrikeRoute strikeRoute(AABB area, Vec3 target, double altitude) {
-        double x = target.x < area.getCenter().x ? area.maxX : area.minX;
-        double z = target.z < area.getCenter().z ? area.maxZ : area.minZ;
-        Vec3 corner = new Vec3(x, target.y, z);
-        Vec3 inward = target.subtract(corner).normalize();
-        double exitX = inward.x == 0 ? Double.POSITIVE_INFINITY
-                : ((inward.x > 0 ? area.maxX : area.minX) - target.x) / inward.x;
-        double exitZ = inward.z == 0 ? Double.POSITIVE_INFINITY
-                : ((inward.z > 0 ? area.maxZ : area.minZ) - target.z) / inward.z;
-        int approach = (int) Math.ceil((corner.distanceTo(target) + JET_OUTSIDE_MARGIN) / JET_SPEED);
-        int departure = (int) Math.ceil((Math.min(exitX, exitZ) + JET_OUTSIDE_MARGIN) / JET_SPEED);
-        return new StrikeRoute(new Vec3(target.x, altitude, target.z), inward.scale(JET_SPEED), approach, departure);
-    }
-
-    private static final class Flyover {
-        final SupportAircraft jet;
-        final StrikeRoute route;
-        final int start;
-        final Set<ChunkPos> tickets = new HashSet<>();
-        boolean spawned;
-
-        Flyover(SupportAircraft jet, StrikeRoute route, int start) {
-            this.jet = jet;
-            this.route = route;
-            this.start = start;
-        }
-
-        void trackRoute(ServerLevel level, int age) {
-            if (jet == null) return;
-            var next = new HashSet<ChunkPos>();
-            for (int offset = 0; offset <= 24; offset += 4) {
-                next.add(new ChunkPos(BlockPos.containing(route.at(age + offset))));
-            }
-            var chunks = level.getChunkSource();
-            tickets.removeIf(chunk -> {
-                if (next.contains(chunk)) return false;
-                chunks.removeRegionTicket(STRIKE_ROUTE, chunk, 2, jet.getId());
-                return true;
-            });
-            for (var chunk : next) chunks.addRegionTicket(STRIKE_ROUTE, chunk, 2, jet.getId());
-            tickets.addAll(next);
-        }
-
-        void close(ServerLevel level) {
-            if (jet == null) return;
-            if (spawned) jet.discard();
-            for (var chunk : tickets) level.getChunkSource().removeRegionTicket(STRIKE_ROUTE, chunk, 2, jet.getId());
-            tickets.clear();
-        }
-    }
-    private record Shell(SupportAircraft model, Vec3 top, Vec3 impact, int launched) {
-        Vec3 position(int now) {
-            double progress = Mth.clamp((now - launched) / (double) MORTAR_TRAVEL, 0, 1);
-            return top.lerp(impact, progress * (.36 + .64 * progress));
-        }
-    }
-
     static final class BarrageMarker extends Marker {
         BarrageMarker(ServerLevel level) { super(EntityType.MARKER, level); }
     }
 
     private static final class Barrage {
+        private static final int SHELL_COUNT = 12;
+        private static final int START_DELAY = 100;
+        private static final int REPORT_LEAD_TICKS = 60;
+        private static final int SCATTER_RADIUS = 20;
+        private static final double AIRBURST_HEIGHT = 6;
+        private static final List<MortarArc> APPROACH_ARCS = List.of(MortarArc.STANDARD, MortarArc.STEEP);
+
         final ServerPlayer owner;
         final StreakService.Match match;
-        final Vec3 target;
+        final ServerLevel level;
         final BarrageMarker source;
+        final Vec3 target, approach;
         final AABB area;
-        final int cruiseHeight = KillstreakConfig.MORTAR_HEIGHT.get();
+        final AircraftWeapons.LoadedTerrain terrain;
         final double radius = KillstreakConfig.MORTAR_RADIUS.get();
+        final double lethalRadius = KillstreakConfig.MORTAR_LETHAL_RADIUS.get();
         final float damage = KillstreakConfig.MORTAR_DAMAGE.get().floatValue();
         final List<Shell> shells = new ArrayList<>();
-        int waves = KillstreakConfig.MORTAR_WAVES.get();
-        final List<Flyover> passes = new ArrayList<>();
-        int nextWave;
+        int remaining = SHELL_COUNT;
+        int nextReport;
 
-        Barrage(ServerPlayer owner, StreakService.Match match, Vec3 target) {
+        Barrage(ServerPlayer owner, StreakService.Match match, BlockHitResult hit) {
             this.owner = owner;
             this.match = match;
-            this.target = target;
-            source = new BarrageMarker(owner.serverLevel());
-            source.setPos(target);
+            level = owner.serverLevel();
             area = match.room().mapArea().getBlockInclusiveAABB();
-            nextWave = owner.server.getTickCount() + 16;
+            terrain = new AircraftWeapons.LoadedTerrain(level, Math.min(area.maxY, level.getMaxBuildHeight()));
+            // Keep the fallback column inside the designated block even when aiming at its side.
+            target = hit.getLocation().subtract(Vec3.atLowerCornerOf(hit.getDirection().getNormal()).scale(.001));
+            Vec3 towardOwner = new Vec3(owner.getX() - target.x, 0, owner.getZ() - target.z);
+            approach = towardOwner.horizontalDistanceSqr() < .01 ? new Vec3(1, 0, 0) : towardOwner.normalize();
+            source = new BarrageMarker(level);
+            source.setPos(target);
+            nextReport = owner.server.getTickCount() + START_DELAY - REPORT_LEAD_TICKS;
         }
 
         boolean update(int now) {
-            var level = (ServerLevel) source.level();
             if (!matchActive(owner, match, level)) return false;
-            if (waves > 0 && now >= nextWave) {
-                waves--;
-                nextWave = now + WAVE_INTERVAL;
-                passes.add(beginPass(level, now));
+            if (remaining > 0 && now >= nextReport) {
+                Shell shell = planShell(now + REPORT_LEAD_TICKS);
+                shells.add(shell);
+                RewardSounds.matchSound(level, match, shell.position(0), "strike_drop", .95f, .94f + level.random.nextFloat() * .12f);
+                remaining--;
+                nextReport = now + 10 + level.random.nextInt(21);
             }
-            passes.removeIf(pass -> !advancePass(level, pass, now));
-            shells.removeIf(shell -> {
-                Vec3 at = shell.position(now), prior = shell.position(now - 1);
-                if (!level.hasChunkAt(BlockPos.containing(at))) {
-                    if (shell.model() != null) shell.model().discard();
-                    return true;
-                }
-                var hit = clip(level, source, prior, at);
-                if (hit.getType() == HitResult.Type.BLOCK || now >= shell.launched() + MORTAR_TRAVEL) {
-                    if (shell.model() != null) shell.model().discard();
-                    explosion(owner, match, source, hit.getType() == HitResult.Type.BLOCK ? surface(hit) : shell.impact(), radius, damage);
-                    return true;
-                }
-                if (shell.model() != null) shell.model().fly(at);
-                level.sendParticles(ParticleTypes.SMOKE, at.x, at.y + .3, at.z, 1, .015, .02, .015, .005);
-                return false;
-            });
-            return waves > 0 || !passes.isEmpty() || !shells.isEmpty();
+            shells.removeIf(shell -> shell.advance(now));
+            return remaining > 0 || !shells.isEmpty();
         }
 
-        private boolean advancePass(ServerLevel level, Flyover pass, int now) {
-            int age = now - pass.start;
-            int release = pass.route.approachTicks();
-            if (age >= release + pass.route.departureTicks()) {
-                pass.close(level);
-                return false;
+        private Vec3 pickGround() {
+            for (int attempt = 0; attempt < 32; attempt++) {
+                double angle = level.random.nextDouble() * 2 * Math.PI;
+                double distance = SCATTER_RADIUS * Math.sqrt(level.random.nextDouble());
+                double x = target.x + distance * Math.cos(angle), z = target.z + distance * Math.sin(angle);
+                if (x < area.minX || x >= area.maxX || z < area.minZ || z >= area.maxZ) continue;
+                Vec3 ground = groundAt(x, z);
+                if (ground != null) return ground;
             }
-            if (age % 4 == 0) pass.trackRoute(level, age);
-            Vec3 position = pass.route.at(age);
-            if (pass.jet != null && level.hasChunkAt(BlockPos.containing(position))) {
-                var horizontal = new Vec3(position.x, area.getCenter().y, position.z);
-                if (!pass.spawned && age < release && !area.inflate(12).contains(horizontal)) {
-                    Vec3 direction = pass.route.velocity();
-                    float yaw = (float) Math.toDegrees(Math.atan2(-direction.x, direction.z));
-                    pass.spawned = spawn(level, pass.jet, position, yaw);
-                } else if (pass.spawned && pass.jet.isAlive()) {
-                    pass.jet.fly(position);
+            Vec3 center = groundAt(target.x, target.z);
+            return center != null ? center : target;
+        }
+
+        private Vec3 groundAt(double x, double z) {
+            Vec3 top = new Vec3(x, terrain.ceiling() + .01, z);
+            if (!level.hasChunkAt(BlockPos.containing(top))) return null;
+            var hit = trace(top, new Vec3(x, Math.max(level.getMinBuildHeight(), area.minY - 2), z));
+            // End just inside the surface so the last tick's ray also hits slabs and roofs.
+            return hit.getType() == HitResult.Type.BLOCK ? hit.getLocation().add(0, -.001, 0) : null;
+        }
+
+        private BlockHitResult trace(Vec3 from, Vec3 to) {
+            // In stacked arenas, only this room's terrain can intercept its shells.
+            return terrain.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, source));
+        }
+
+        private Shell planShell(int launchTick) {
+            Vec3 ground = pickGround();
+            Vec3 side = approach;
+            for (var arc : APPROACH_ARCS) {
+                for (int heading = 0; heading < 4; heading++) {
+                    if (clearApproach(arc, ground, side)) return new Shell(arc, ground, side, launchTick);
+                    side = new Vec3(-side.z, 0, side.x);
                 }
             }
-            if (age == release - 11) RewardSounds.matchSound(level, match, position, "strike_flyby", 1.36f, 1f);
-            if (age >= release && age < release + 5) drop(level, position, now, age - release);
+            // A narrow shaft or an arena at the edge of loaded terrain may only be open above.
+            double inward = ground.x - Math.floor(ground.x) < .5 ? 1 : -1;
+            return new Shell(MortarArc.OVERHEAD, ground, new Vec3(inward, 0, 0), launchTick);
+        }
+
+        private boolean clearApproach(MortarArc arc, Vec3 ground, Vec3 side) {
+            Vec3 from = arc.at(ground, side, 0);
+            if (!level.hasChunkAt(BlockPos.containing(from))) return false;
+            for (int tick = 5; tick <= MortarArc.FLIGHT_TICKS; tick += 5) {
+                Vec3 to = arc.at(ground, side, tick);
+                if (tick == MortarArc.FLIGHT_TICKS) to = to.add(0, .01, 0);
+                if (!level.hasChunkAt(BlockPos.containing(to)) || trace(from, to).getType() == HitResult.Type.BLOCK) return false;
+                from = to;
+            }
             return true;
         }
 
-        private Flyover beginPass(ServerLevel level, int now) {
-            double altitude = target.y + cruiseHeight;
-            var route = strikeRoute(area, target, altitude);
-            int end = route.approachTicks() + route.departureTicks();
-            for (int age = 0; age <= end; age += Math.max(4, end / 64)) {
-                var column = BlockPos.containing(route.at(age));
-                if (level.hasChunkAt(column)) altitude = Math.max(altitude, level.getHeight(
-                        Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column.getX(), column.getZ()) + 7);
-            }
-            var jet = KillstreakMod.STRIKE_JET.get().create(level);
-            return new Flyover(jet, strikeRoute(area, target, altitude), now);
-        }
+        private final class Shell {
+            final MortarArc arc;
+            final Vec3 ground, side;
+            final int launchTick;
+            SupportAircraft model;
+            boolean airburst;
 
-        private void drop(ServerLevel level, Vec3 jet, int now, int index) {
-            double angle = level.random.nextDouble() * Math.PI * 2;
-            double distance = index == 0 ? 0 : Math.sqrt(level.random.nextDouble()) * radius;
-            double x = clamp(target.x + Math.cos(angle) * distance, area.minX + .5, area.maxX - .5);
-            double z = clamp(target.z + Math.sin(angle) * distance, area.minZ + .5, area.maxZ - .5);
-            var bottom = new Vec3(x, Math.max(level.getMinBuildHeight(), area.minY - 2), z);
-            if (!level.hasChunkAt(BlockPos.containing(bottom))) return;
-            Vec3 release = jet.add(0, -.65, 0);
-            var hit = clip(level, source, new Vec3(x, release.y, z), bottom);
-            if (hit.getType() != HitResult.Type.BLOCK) return;
-            var bomb = KillstreakMod.STRIKE_BOMB.get().create(level);
-            if (bomb != null && !spawn(level, bomb, release)) bomb = null;
-            shells.add(new Shell(bomb, release, surface(hit), now));
-            if (index == 0 || index == 3) RewardSounds.matchSound(level, match, release,
-                    "strike_drop", index == 0 ? 1.28f : .65f, index == 0 ? .93f : 1.1f);
+            Shell(MortarArc arc, Vec3 ground, Vec3 side, int launchTick) {
+                this.arc = arc;
+                this.ground = ground;
+                this.side = side;
+                this.launchTick = launchTick;
+            }
+
+            Vec3 position(int age) {
+                return arc.at(ground, side, age);
+            }
+
+            private void spawnModel() {
+                Vec3 from = position(0);
+                model = KillstreakMod.STRIKE_BOMB.get().create(level);
+                if (model != null) {
+                    model.setPos(from);
+                    model.faceFlight(position(1).subtract(from));
+                    if (!spawn(level, model, from, model.getYRot(), model.getXRot())) model = null;
+                }
+            }
+
+            boolean advance(int now) {
+                int age = now - launchTick;
+                if (age < 0) return false;
+                if (age == 0) {
+                    spawnModel();
+                    return false;
+                }
+                Vec3 from = position(age - 1), to = position(age);
+                if (to.y < level.getMinBuildHeight() - 5 || !level.hasChunkAt(BlockPos.containing(to))) {
+                    discardModel();
+                    return true;
+                }
+                var hit = trace(from, to);
+                boolean landed = hit.getType() == HitResult.Type.BLOCK;
+                Vec3 end = landed ? hit.getLocation() : to;
+                if (!airburst) {
+                    Vec3 burst = to.y < from.y ? airburstPoint(from, end) : null;
+                    MortarEffects.trail(level, match, from, burst != null ? burst : end);
+                    if (burst != null) {
+                        airburst = true;
+                        discardModel();
+                        MortarEffects.airburst(level, match, burst);
+                    } else if (model != null) {
+                        model.fly(end);
+                    }
+                }
+                if (!landed) return false;
+                discardModel();
+                Vec3 impact = surface(hit);
+                source.setPos(impact);
+                MortarEffects.impact(level, match, impact);
+                blastDamage(owner, match, source, impact, radius, damage, lethalRadius);
+                return true;
+            }
+
+            private Vec3 airburstPoint(Vec3 from, Vec3 to) {
+                // Sweep the segment six blocks lower to interpolate the crossing between ticks.
+                var hit = trace(from.add(0, -AIRBURST_HEIGHT, 0), to.add(0, -AIRBURST_HEIGHT, 0));
+                if (hit.getType() == HitResult.Type.BLOCK) return hit.getLocation().add(0, AIRBURST_HEIGHT, 0);
+                // A raised ledge can enter the vertical gap sideways during this tick.
+                return trace(to, to.add(0, -AIRBURST_HEIGHT, 0)).getType() == HitResult.Type.BLOCK ? to : null;
+            }
+
+            void discardModel() {
+                if (model != null) {
+                    model.discard();
+                    model = null;
+                }
+            }
         }
 
         void close() {
-            var level = (ServerLevel) source.level();
-            for (var pass : passes) pass.close(level);
-            for (Shell shell : shells) if (shell.model() != null) shell.model().discard();
+            shells.forEach(Shell::discardModel);
         }
     }
 
@@ -371,7 +380,7 @@ final class SupportService {
         var area = match.room().mapArea().getBlockInclusiveAABB();
         if (hit.getType() != HitResult.Type.BLOCK || !area.inflate(.25).contains(hit.getLocation())) return false;
         Vec3 destination = surface(hit);
-        BARRAGES.add(new Barrage(owner, match, destination));
+        BARRAGES.add(new Barrage(owner, match, hit));
         level.sendParticles(ParticleTypes.FLAME, destination.x, destination.y + .04, destination.z, 8, .15, .02, .15, .01);
         return true;
     }
@@ -458,8 +467,12 @@ final class SupportService {
     }
 
     private static boolean spawn(ServerLevel level, SupportAircraft aircraft, Vec3 start, float yaw) {
+        return spawn(level, aircraft, start, yaw, 0);
+    }
+
+    private static boolean spawn(ServerLevel level, SupportAircraft aircraft, Vec3 start, float yaw, float pitch) {
         if (!level.hasChunkAt(BlockPos.containing(start))) return false;
-        aircraft.moveTo(start.x, start.y, start.z, yaw, 0);
+        aircraft.moveTo(start.x, start.y, start.z, yaw, pitch);
         return level.noCollision(aircraft, aircraft.getBoundingBox()) && level.addFreshEntity(aircraft);
     }
 
@@ -504,40 +517,59 @@ final class SupportService {
                 && StreakService.opponents(match, StreakService.match(player));
     }
 
-    private static void explosion(ServerPlayer owner, StreakService.Match team, Entity source, Vec3 center, double radius, float damage) {
-        blastDamage(owner, team, source, center, radius, damage);
-        var level = owner.serverLevel();
-        RewardSounds.matchSound(level, team, center, "strike_impact", 1.42f, .94f + level.random.nextFloat() * .12f);
-        double spread = Mth.clamp(radius * .28, 1.05, 3.6);
-        for (var listener : level.players()) {
-            if (listener.distanceToSqr(center) > 150 * 150 || !RewardSounds.inMatch(listener, team)) continue;
-            level.sendParticles(listener, ParticleTypes.EXPLOSION_EMITTER, true, center.x, center.y + .42, center.z,
-                    3, spread * .32, .4, spread * .32, 0);
-            level.sendParticles(listener, ParticleTypes.LARGE_SMOKE, true, center.x, center.y + .66, center.z,
-                    18, spread * .64, .60, spread * .64, .065);
-            level.sendParticles(listener, ParticleTypes.CAMPFIRE_COSY_SMOKE, true, center.x, center.y + .73, center.z,
-                    9, spread * .47, .29, spread * .47, .026);
-            level.sendParticles(listener, ParticleTypes.POOF, true, center.x, center.y + .35, center.z,
-                    12, spread * .8, .23, spread * .8, .085);
-        }
+    static void blastDamage(ServerPlayer owner, StreakService.Match team, Entity source, Vec3 center, double radius, float damage) {
+        blastDamage(owner, team, source, center, radius, damage, 0);
     }
 
-    static void blastDamage(ServerPlayer owner, StreakService.Match team, Entity source, Vec3 center, double radius, float damage) {
+    private static void blastDamage(ServerPlayer owner, StreakService.Match team, Entity source, Vec3 center,
+                                    double radius, float damage, double lethalRadius) {
         if (damage <= 0 || radius <= 0) return;
+        double innerRadius = Mth.clamp(lethalRadius, 0, radius);
         var level = owner.serverLevel();
         var area = team.room().mapArea().getBlockInclusiveAABB();
         var cause = level.damageSources().explosion(source, owner);
         for (var player : level.players()) {
             boolean self = player == owner && player.isAlive() && !player.isSpectator() && area.contains(player.position());
             if (!self && !enemy(player, team, area)) continue;
-            Vec3 target = player.getBoundingBox().getCenter();
-            double distance = center.distanceTo(target);
-            if (distance < radius && clip(level, source, center, target).getType() == HitResult.Type.MISS) {
-                float amount = (float) (damage * (1 - distance / radius));
-                if (self) StreakService.hurtByOwnBlast(player, amount);
-                else player.hurt(cause, amount);
-            }
+            AABB bounds = player.getBoundingBox();
+            Vec3 target = bounds.getCenter();
+            double distance = source instanceof BarrageMarker ? Math.sqrt(bounds.distanceToSqr(center)) : center.distanceTo(target);
+            boolean lethal = innerRadius > 0 && distance <= innerRadius;
+            if ((!lethal && distance >= radius) || !clearShot(level, source, center, target)) continue;
+            // Some CDP modes reject a self-attributed explosion as friendly fire.
+            DamageSource hit = self ? level.damageSources().explosion(null, null) : cause;
+            if (lethal) hit = new LethalBlastSource(hit);
+            float amount = lethal ? lethalBlastDamage(player, hit)
+                    : (float) (damage * ((radius - distance) / (radius - innerRadius)));
+            if (self) StreakService.hurtByOwnBlast(player, hit, amount);
+            else player.hurt(hit, amount);
         }
+    }
+
+    private static final class LethalBlastSource extends DamageSource {
+        LethalBlastSource(DamageSource explosion) {
+            super(explosion.typeHolder(), explosion.getDirectEntity(), explosion.getEntity());
+        }
+
+        // This PvP radius should give the same result on every world difficulty.
+        @Override public boolean scalesWithDifficulty() { return false; }
+
+        @Override public boolean is(TagKey<DamageType> tag) {
+            // Apply this shell's full damage even when another hit just started the normal hurt cooldown.
+            return tag.equals(DamageTypeTags.BYPASSES_COOLDOWN) || super.is(tag);
+        }
+    }
+
+    private static float lethalBlastDamage(ServerPlayer player, DamageSource source) {
+        float needed = player.getHealth() + player.getAbsorptionAmount() + 1;
+        var resistance = player.getEffect(MobEffects.DAMAGE_RESISTANCE);
+        if (resistance != null) needed *= 5f / Math.max(1, 4 - resistance.getAmplifier());
+        int protection = EnchantmentHelper.getDamageProtection(player.getArmorSlots(), source);
+        needed /= CombatRules.getDamageAfterMagicAbsorb(1f, protection);
+        // Armor stops a smaller fraction of a stronger hit, so its reduction here is an upper bound.
+        float afterArmor = CombatRules.getDamageAfterAbsorb(needed, player.getArmorValue(),
+                (float) player.getAttributeValue(Attributes.ARMOR_TOUGHNESS));
+        return needed * (needed / afterArmor);
     }
 
     static boolean clearShot(ServerLevel level, Entity source, Vec3 from, Vec3 to) {

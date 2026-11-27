@@ -33,14 +33,19 @@ final class SupportAircraft extends Mob {
 
     void fly(Vec3 next) {
         Vec3 movement = next.subtract(position());
+        faceFlight(movement);
+        setPos(next.x, next.y, next.z);
+        setDeltaMovement(Vec3.ZERO);
+    }
+
+    void faceFlight(Vec3 movement) {
         if (movement.horizontalDistanceSqr() > .0001) {
             float yaw = (float) Math.toDegrees(Math.atan2(-movement.x, movement.z));
             setYRot(yaw);
             setYBodyRot(yaw);
             setYHeadRot(yaw);
         }
-        setPos(next.x, next.y, next.z);
-        setDeltaMovement(Vec3.ZERO);
+        if (strikeBomb()) setXRot((float) -Math.toDegrees(Math.atan2(movement.y, movement.horizontalDistance())));
     }
 
     void hoverAt(Vec3 next, float yaw) {

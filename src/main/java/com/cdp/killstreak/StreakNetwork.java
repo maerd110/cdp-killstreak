@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.ArrayList;
 
 final class StreakNetwork {
-    private static final String VERSION = "25";
+    private static final String VERSION = "26";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(KillstreakMod.id("play"),
             () -> VERSION, VERSION::equals, VERSION::equals);
 
@@ -130,6 +130,10 @@ final class StreakNetwork {
                         buffer.readEnum(VehicleSoundKind.class), buffer.readFloat()))
                 .consumerMainThread((message, context) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                         () -> () -> FlightAudio.receiveRotor(message))).add();
+        CHANNEL.messageBuilder(MortarTrail.class, 19, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(MortarTrail::write).decoder(MortarTrail::read)
+                .consumerMainThread((message, context) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                        () -> () -> MortarTrailParticle.emit(message.from(), message.to()))).add();
     }
 
     static void send(ServerPlayer player, View view) { CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), view); }
@@ -150,6 +154,7 @@ final class StreakNetwork {
         CHANNEL.send(PacketDistributor.TRACKING_ENTITY.with(() -> helicopter), effect);
     }
     static void sendRotor(ServerPlayer player, RotorFeed feed) { CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), feed); }
+    static void sendMortarTrail(ServerPlayer player, MortarTrail trail) { CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), trail); }
     static void sendRadar(ServerPlayer player, UavRadarPacket view) { CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), view); }
     static void sendRewardTiers(ServerPlayer player, List<Choice> choices) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new RewardTiers(choices));
@@ -159,6 +164,18 @@ final class StreakNetwork {
     }
     static void announce(ServerPlayer player, ResourceLocation reward, boolean ally, String user) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new Radio(reward, ally, user));
+    }
+
+    record MortarTrail(Vec3 from, Vec3 to) {
+        void write(FriendlyByteBuf buffer) {
+            buffer.writeDouble(from.x).writeDouble(from.y).writeDouble(from.z);
+            buffer.writeFloat((float) (to.x - from.x)).writeFloat((float) (to.y - from.y)).writeFloat((float) (to.z - from.z));
+        }
+
+        static MortarTrail read(FriendlyByteBuf buffer) {
+            var from = new Vec3(buffer.readDouble(), buffer.readDouble(), buffer.readDouble());
+            return new MortarTrail(from, from.add(buffer.readFloat(), buffer.readFloat(), buffer.readFloat()));
+        }
     }
 
     record Use(int slot) {}

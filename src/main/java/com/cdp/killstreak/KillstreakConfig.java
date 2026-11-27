@@ -48,14 +48,13 @@ final class KillstreakConfig {
     static final ForgeConfigSpec.IntValue ROVER_SECONDS, ROVER_HEALTH, ROVER_AMMO;
     static final ForgeConfigSpec.DoubleValue ROVER_DAMAGE;
     static final ForgeConfigSpec.BooleanValue ROVER_ENABLED;
-    static final ForgeConfigSpec.IntValue MORTAR_HEIGHT;
-    private static final ForgeConfigSpec.BooleanValue MORTAR_HEIGHT_MIGRATED;
+    private static final ForgeConfigSpec.BooleanValue MORTAR_RADIUS_MIGRATED;
     static final List<Setting> MORTAR_SETTINGS, HELICOPTER_SETTINGS, GUNSHIP_SETTINGS;
     static final ForgeConfigSpec.BooleanValue BOMB_ENABLED, UAV_ENABLED, COUNTER_ENABLED, MISSILE_ENABLED, ATTACK_ENABLED;
     static final ForgeConfigSpec.BooleanValue MORTAR_ENABLED, HELICOPTER_ENABLED, GUNSHIP_ENABLED;
-    static final ForgeConfigSpec.ConfigValue<Integer> MORTAR_KILLS, MORTAR_WAVES, HELICOPTER_KILLS, HELICOPTER_SECONDS,
+    static final ForgeConfigSpec.ConfigValue<Integer> MORTAR_KILLS, HELICOPTER_KILLS, HELICOPTER_SECONDS,
             GUNSHIP_KILLS, GUNSHIP_SECONDS;
-    static final ForgeConfigSpec.DoubleValue MORTAR_RADIUS, MORTAR_DAMAGE, HELICOPTER_DAMAGE;
+    static final ForgeConfigSpec.DoubleValue MORTAR_RADIUS, MORTAR_LETHAL_RADIUS, MORTAR_DAMAGE, HELICOPTER_DAMAGE;
     private static final double MAX_MORTAR_RADIUS = 30, MAX_MORTAR_DAMAGE = 200;
     static final ForgeConfigSpec.IntValue DRONE_HEIGHT, ATTACK_HEIGHT, MISSILE_HEIGHT, HELICOPTER_HEIGHT, GUNSHIP_HEIGHT;
     static final ForgeConfigSpec.IntValue DRONE_HEALTH, ATTACK_HEALTH, HELICOPTER_HEALTH, GUNSHIP_HEALTH;
@@ -101,11 +100,13 @@ final class KillstreakConfig {
         MISSILE_ENABLED = builder.define("missile.enabled", true);
         ATTACK_ENABLED = builder.define("attackDrone.enabled", true);
         MORTAR_KILLS = tier(builder, "clusterMortar", 7);
-        MORTAR_WAVES = builder.defineInRange("clusterMortar.waves", 3, 1, 5);
-        MORTAR_HEIGHT = builder.defineInRange("clusterMortar.cruiseHeight", 80, 60, 240);
-        MORTAR_HEIGHT_MIGRATED = builder.define("clusterMortar.heightDefaultsUpdated", false);
-        MORTAR_RADIUS = builder.defineInRange("clusterMortar.radius", 7.0, 2.0, MAX_MORTAR_RADIUS);
-        MORTAR_DAMAGE = builder.defineInRange("clusterMortar.damage", 14.0, 1.0, MAX_MORTAR_DAMAGE);
+        MORTAR_RADIUS = builder.comment("Ground impact damage radius in blocks.")
+                .defineInRange("clusterMortar.radius", 8.0, 2.0, MAX_MORTAR_RADIUS);
+        MORTAR_RADIUS_MIGRATED = builder.define("clusterMortar.radiusDefaultsUpdated", false);
+        MORTAR_LETHAL_RADIUS = builder.comment("Lethal radius in blocks, limited to the damage radius. Set to 0 to disable.")
+                .defineInRange("clusterMortar.lethalRadius", 4.0, 0.0, MAX_MORTAR_RADIUS);
+        MORTAR_DAMAGE = builder.comment("Damage just outside the lethal radius in health points, falling to zero at the damage radius.")
+                .defineInRange("clusterMortar.damage", 14.0, 1.0, MAX_MORTAR_DAMAGE);
         MORTAR_ENABLED = builder.define("clusterMortar.enabled", true);
         HELICOPTER_KILLS = tier(builder, "attackHelicopter", 11);
         HELICOPTER_SECONDS = builder.defineInRange("attackHelicopter.flightSeconds", 28, 5, 90);
@@ -170,10 +171,9 @@ final class KillstreakConfig {
                 new Setting("ammo", 1, 200, true, ATTACK_AMMO),
                 new Setting("ceiling", 4, 96, true, ATTACK_HEIGHT), new Setting("health", 1, 200, true, ATTACK_HEALTH));
         MORTAR_SETTINGS = List.of(new Setting("kills", 3, 13, true, MORTAR_KILLS),
-                new Setting("waves", 1, 5, true, MORTAR_WAVES),
-                new Setting("cruise_height", 60, 240, true, MORTAR_HEIGHT),
                 new Setting("radius", 2, MAX_MORTAR_RADIUS, false, MORTAR_RADIUS),
-                new Setting("damage", 1, MAX_MORTAR_DAMAGE, false, MORTAR_DAMAGE));
+                new Setting("lethal_radius", 0, MAX_MORTAR_RADIUS, false, MORTAR_LETHAL_RADIUS),
+                new Setting("mortar_outer_damage", 1, MAX_MORTAR_DAMAGE, false, MORTAR_DAMAGE));
         HELICOPTER_SETTINGS = List.of(new Setting("kills", 3, 13, true, HELICOPTER_KILLS),
                 new Setting("seconds", 5, 90, true, HELICOPTER_SECONDS), new Setting("damage", 1, 20, false, HELICOPTER_DAMAGE),
                 new Setting("hover_height", 6, 100, true, HELICOPTER_HEIGHT), new Setting("health", 1, 300, true, HELICOPTER_HEALTH));
@@ -194,9 +194,9 @@ final class KillstreakConfig {
     static void loaded(ModConfigEvent.Loading event) {
         if (event.getConfig().getSpec() == SPEC && event.getConfig().getConfigData() instanceof CommentedFileConfig file) {
             settingsFile = file;
-            if (!MORTAR_HEIGHT_MIGRATED.get()) {
-                if (MORTAR_HEIGHT.get() == 104) MORTAR_HEIGHT.set(80);
-                MORTAR_HEIGHT_MIGRATED.set(true);
+            if (!MORTAR_RADIUS_MIGRATED.get()) {
+                if (MORTAR_RADIUS.get() == 7.0) MORTAR_RADIUS.set(8.0);
+                MORTAR_RADIUS_MIGRATED.set(true);
                 file.save();
             }
         }

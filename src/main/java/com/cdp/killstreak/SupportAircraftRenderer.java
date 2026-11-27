@@ -59,6 +59,7 @@ final class SupportAircraftRenderer extends EntityRenderer<SupportAircraft> {
         } else if (aircraft.strikeJet()) {
             strikeJet(new RewardMeshes(blocks, pose, buffer, light));
         } else if (aircraft.strikeBomb()) {
+            pose.mulPose(Axis.XP.rotationDegrees(-aircraft.getViewXRot(partial)));
             strikeBomb(new RewardMeshes(blocks, pose, buffer, light));
         } else {
             HindModel.draw(pose, buffer, light, age);
@@ -107,7 +108,6 @@ final class SupportAircraftRenderer extends EntityRenderer<SupportAircraft> {
     }
 
     private static void strikeBomb(RewardMeshes mesh) {
-        mesh.pose().mulPose(Axis.XP.rotationDegrees(-76));
         hull(mesh, BOMB_BODY, 0x686857, 10, -1, -1);
         for (int fin = 0; fin < 4; fin++) {
             mesh.box(Blocks.GRAY_TERRACOTTA, -.012f, .026f, .113f, .024f, .086f, .13f);
