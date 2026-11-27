@@ -12,11 +12,10 @@ import net.minecraftforge.client.gui.overlay.ForgeGui;
 
 final class UavRadarClient {
     private static final int EDGE = 8;
-    private static final int HEADER = 14;
     private static final int FRAME = 0xBE758887;
-    private static final int TEXT = 0xFFE4F0ED;
     private static final int ALLY = 0xFF70C8D7;
     private static final int SELF = 0xFFF4F5EB;
+    private static final int OUTSIDE = 0xFF92393C;
     private static final ResourceLocation STATIC = KillstreakMod.id("textures/gui/radar_static.png");
     private static final int STATIC_SIDE = 64;
     private static final int STATIC_FRAMES = 8;
@@ -46,10 +45,10 @@ final class UavRadarClient {
                 && position.z <= view.minZ() + view.depth() + .25;
     }
 
-    private static int size(int height) { return Math.min(98, Math.max(42, height / 3)); }
+    private static int size(int height) { return Mth.clamp(height / 3 + 14, 56, 112); }
 
     static int bottom(int height) {
-        return visible(Minecraft.getInstance()) ? EDGE + HEADER + size(height) : 0;
+        return visible(Minecraft.getInstance()) ? EDGE + size(height) : 0;
     }
 
     private static long elapsed(Minecraft client) { return Math.max(0, client.level.getGameTime() - receivedAt); }
@@ -63,77 +62,98 @@ final class UavRadarClient {
         var client = Minecraft.getInstance();
         if (!visible(client)) return;
         int side = size(height);
-        int x = width - EDGE - side, y = EDGE + HEADER;
+        int x = width - EDGE - side, y = EDGE;
         if (view.jammed()) {
-            drawInterference(client, graphics, x, y - HEADER, side, side + HEADER);
+            drawInterference(client, graphics, x, y, side, side);
             return;
         }
-        var font = client.font;
         long age = elapsed(client);
         boolean scanning = view.interval() > 0 && view.remaining() > age;
-        graphics.fill(x, y - HEADER, x + side, y, 0xD21A2224);
-        graphics.drawString(font, scanning ? Component.literal("UAV") : Component.translatable("hud.cdp_killstreak.radar"), x + 5, y - 10, TEXT, false);
-        if (scanning) {
-            String seconds = Long.toString((view.remaining() - age + 19) / 20);
-            graphics.drawString(font, seconds, x + side - 5 - font.width(seconds), y - 10, TEXT, false);
-        }
-        graphics.drawCenteredString(font, "N", x + side / 2 + 4, y - 10, 0xFF9AAEAD);
-        graphics.fill(x, y, x + side, y + side, 0xC90D1618);
+        graphics.fill(x, y, x + side, y + side, OUTSIDE);
         graphics.renderOutline(x, y, side, side, FRAME);
 
-        int pad = 7;
         var player = client.player;
         var position = player.getPosition(partialTick);
-        float span = Math.min(80, Math.max(view.width(), view.depth()));
-        float scale = (side - 2f * pad) / span;
-        float left = viewportOrigin(x, side, scale, view.width(), (float) position.x - view.minX(), pad);
-        float top = viewportOrigin(y, side, scale, view.depth(), (float) position.z - view.minZ(), pad);
-        int mapWidth = Math.max(1, Math.round(view.width() * scale));
-        int mapDepth = Math.max(1, Math.round(view.depth() * scale));
-        int mapX = Math.round(left), mapY = Math.round(top);
+        int originX = Mth.floor(position.x), originZ = Mth.floor(position.z);
+        float rotation = 180f - player.getViewYRot(partialTick);
+        var pose = graphics.pose();
         graphics.enableScissor(x + 1, y + 1, x + side - 1, y + side - 1);
-        TERRAIN.draw(graphics, mapX, mapY, mapWidth, mapDepth);
-        graphics.renderOutline(mapX, mapY, mapWidth, mapDepth, 0x827A9691);
-        float sweep = scanning ? Mth.clamp((view.scanAge() + age + partialTick) / view.interval(), 0, 1) : 0;
-        if (scanning) {
-            int scanY = mapY + Math.round(sweep * Math.max(0, mapDepth - 1));
-            graphics.fill(mapX, scanY, mapX + mapWidth, scanY + 1, 0x8E61998C);
+        pose.pushPose();
+        pose.translate(x + side / 2f, y + side / 2f, 0);
+        pose.pushPose();
+        pose.mulPose(Axis.ZP.rotationDegrees(rotation));
+        pose.translate(originX - position.x, originZ - position.z, 0);
+
+        // One map unit is one block and one GUI pixel, even on rectangular arenas.
+        int arenaX = Math.round(view.minX()) - originX, arenaZ = Math.round(view.minZ()) - originZ;
+        int left = Mth.clamp(arenaX, -side, side), top = Mth.clamp(arenaZ, -side, side);
+        int right = Mth.clamp(arenaX + Math.round(view.width()), -side, side);
+        int bottom = Mth.clamp(arenaZ + Math.round(view.depth()), -side, side);
+        if (left < right && top < bottom) {
+            graphics.fill(left, top, right, bottom, RadarTerrain.BELOW);
+            TERRAIN.draw(graphics, originX, originZ);
+            float sweep = scanning ? Mth.clamp((view.scanAge() + age + partialTick) / view.interval(), 0, 1) : 0;
+            drawContacts(graphics, originX, originZ, rotation, scanning, sweep, left, top, right, bottom);
+
+            // Clip symbols that straddle the rotated arena boundary as well as the terrain.
+            pose.translate(0, 0, 1);
+            if (left > -side) graphics.fill(-side, -side, left, side, OUTSIDE);
+            if (right < side) graphics.fill(right, -side, side, side, OUTSIDE);
+            if (top > -side) graphics.fill(left, -side, right, top, OUTSIDE);
+            if (bottom < side) graphics.fill(left, bottom, right, side, OUTSIDE);
         }
-        for (int i = 0; i < view.objectives().size(); i++) {
-            var objective = view.objectives().get(i);
-            int px = px(left, scale, objective.x()), py = py(top, scale, objective.z());
-            graphics.fill(px - 4, py - 5, px + 5, py + 5, 0xD1192327);
-            graphics.drawCenteredString(font, i == 0 ? "A" : "B", px, py - 4, i == 0 ? 0xFF96E3DC : 0xFFDDC2FC);
-        }
-        for (var ally : view.allies()) arrow(graphics, px(left, scale, ally.x()), py(top, scale, ally.z()), ally.yaw(), ALLY, false);
-        if (scanning) {
-            int enemyColor = (Math.round(255 * (1f - sweep * 0.8f)) << 24) | 0xFF6264;
-            for (var enemy : view.enemies()) diamond(graphics, px(left, scale, enemy.x()), py(top, scale, enemy.z()), enemyColor);
-        }
-        if (view.tracked() != null) {
-            int tx = px(left, scale, view.tracked().x()), ty = py(top, scale, view.tracked().z());
-            graphics.renderOutline(tx - 4, ty - 4, 9, 9, 0xDFFF796C);
-            diamond(graphics, tx, ty, 0xFFFF6969);
-        }
-        int ownX = px(left, scale, (float) position.x), ownY = py(top, scale, (float) position.z);
-        if (player.isAlive() && !player.isSpectator() && ownX >= mapX && ownX <= mapX + mapWidth
-                && ownY >= mapY && ownY <= mapY + mapDepth) {
-            arrow(graphics, ownX, ownY, player.getViewYRot(partialTick), SELF, true);
-        }
+        pose.popPose();
+        pose.translate(0, 0, 2);
+        if (player.isAlive() && !player.isSpectator()) arrow(graphics, SELF, true);
+        pose.popPose();
         graphics.disableScissor();
     }
 
-    private static float viewportOrigin(int start, int side, float scale, float length, float position, int pad) {
-        float pixels = length * scale;
-        if (pixels <= side - 2 * pad) return start + (side - pixels) / 2;
-        return start + Mth.clamp(side / 2f - position * scale, side - pad - pixels, pad);
+    private static void drawContacts(GuiGraphics graphics, int originX, int originZ, float rotation,
+                                     boolean scanning, float sweep, int left, int top, int right, int bottom) {
+        var pose = graphics.pose();
+        if (scanning) {
+            int scanZ = Math.round(view.minZ()) - originZ + Math.round(sweep * Math.max(0, view.depth() - 1));
+            if (scanZ >= top && scanZ < bottom) graphics.fill(left, scanZ, right, scanZ + 1, 0x8E61998C);
+        }
+        for (int i = 0; i < view.objectives().size(); i++) {
+            placeMarker(graphics, view.objectives().get(i), originX, originZ, -rotation);
+            graphics.fill(-4, -5, 5, 5, 0xD1192327);
+            graphics.drawCenteredString(Minecraft.getInstance().font, i == 0 ? "A" : "B", 0, -4,
+                    i == 0 ? 0xFF96E3DC : 0xFFDDC2FC);
+            pose.popPose();
+        }
+        for (var ally : view.allies()) {
+            placeMarker(graphics, ally, originX, originZ, ally.yaw() + 180f);
+            arrow(graphics, ALLY, false);
+            pose.popPose();
+        }
+        if (scanning) {
+            int enemyColor = (Math.round(255 * (1f - sweep * 0.8f)) << 24) | 0xFF6264;
+            for (var enemy : view.enemies()) {
+                placeMarker(graphics, enemy, originX, originZ, -rotation);
+                diamond(graphics, enemyColor);
+                pose.popPose();
+            }
+        }
+        if (view.tracked() != null) {
+            placeMarker(graphics, view.tracked(), originX, originZ, -rotation);
+            graphics.renderOutline(-4, -4, 9, 9, 0xDFFF796C);
+            diamond(graphics, 0xFFFF6969);
+            pose.popPose();
+        }
     }
 
-    private static void arrow(GuiGraphics graphics, int x, int y, float yaw, int color, boolean self) {
+    private static void placeMarker(GuiGraphics graphics, UavRadarPacket.Point point, int originX, int originZ, float angle) {
         var pose = graphics.pose();
         pose.pushPose();
-        pose.translate(x, y, 0);
-        pose.mulPose(Axis.ZP.rotationDegrees(yaw + 180));
+        pose.translate((double) point.x() - originX, (double) point.z() - originZ, 0);
+        pose.mulPose(Axis.ZP.rotationDegrees(angle));
+    }
+
+    private static void arrow(GuiGraphics graphics, int color, boolean self) {
+        var pose = graphics.pose();
+        pose.pushPose();
         if (!self) pose.scale(.75f, .75f, 1);
         graphics.fill(-1, -4, 1, 3, color);
         graphics.fill(-2, -1, 2, 2, color);
@@ -167,13 +187,9 @@ final class UavRadarClient {
         graphics.drawCenteredString(client.font, warning, center, baseline - 4, 0xFFE8D7CE);
     }
 
-    private static int px(float left, float scale, float x) { return Math.round(left + (x - view.minX()) * scale); }
-    private static int py(float top, float scale, float z) { return Math.round(top + (z - view.minZ()) * scale); }
-
-    private static void diamond(GuiGraphics graphics, int x, int y, int color) {
+    private static void diamond(GuiGraphics graphics, int color) {
         var pose = graphics.pose();
         pose.pushPose();
-        pose.translate(x, y, 0);
         pose.mulPose(Axis.ZP.rotationDegrees(45));
         graphics.fill(-2, -2, 2, 2, color);
         pose.popPose();

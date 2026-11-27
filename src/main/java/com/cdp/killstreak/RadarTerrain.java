@@ -8,84 +8,113 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
-import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 final class RadarTerrain {
-    private static final int SIZE = 128;
+    // A 112-pixel square reaches 80 blocks diagonally. Leave one more chunk for movement between ticks.
+    private static final int MARGIN = 6 * 16;
+    private static final int SIZE = MARGIN * 2 + 16;
     private static final int ROWS_PER_TICK = 8;
-    private static final int UNKNOWN = 0xFF202224;
+    private static final int WALL = 0xFFD8D8D8, OBSTACLE = 0xFF989898;
+    private static final int FLOOR = 0xFF424242;
+    static final int BELOW = 0xFF202020;
     private static final ResourceLocation TEXTURE = KillstreakMod.id("radar/terrain");
     private final BlockPos.MutableBlockPos column = new BlockPos.MutableBlockPos();
     private DynamicTexture texture;
     private ClientLevel level;
-    private float x, z, width, depth;
-    private int floorY;
-    private int row;
-    private long tick = Long.MIN_VALUE, refreshAt;
+    private int originX, originZ, minX, minZ, maxX, maxZ;
+    private int headY, floorY, nextZ;
+    private long tick = Long.MIN_VALUE;
 
     void tick(ClientLevel current, UavRadarPacket view) {
-        long now = current.getGameTime();
-        if (level != current || x != view.minX() || z != view.minZ()
-                || width != view.width() || depth != view.depth() || floorY != view.floorY()) {
+        var player = Minecraft.getInstance().player;
+        if (player == null) return;
+        boolean newLevel = level != current;
+        if (newLevel) {
             close();
             level = current;
-            x = view.minX();
-            z = view.minZ();
-            width = view.width();
-            depth = view.depth();
-            floorY = view.floorY();
             texture = new DynamicTexture(SIZE, SIZE, false);
-            texture.setFilter(true, false);
-            texture.getPixels().fillRect(0, 0, SIZE, SIZE, UNKNOWN);
+            texture.setFilter(false, false);
             Minecraft.getInstance().getTextureManager().register(TEXTURE, texture);
         }
-        if (tick == now) return;
+
+        int x = (player.getBlockX() & ~15) - MARGIN, z = (player.getBlockZ() & ~15) - MARGIN;
+        int left = Math.max(x, Mth.floor(view.minX())), top = Math.max(z, Mth.floor(view.minZ()));
+        int right = Math.min(x + SIZE, Mth.ceil((double) view.minX() + view.width()));
+        int bottom = Math.min(z + SIZE, Mth.ceil((double) view.minZ() + view.depth()));
+        double eyeY = player.getPose() == Pose.CROUCHING
+                ? player.getY() + player.getEyeHeight(Pose.STANDING) : player.getEyeY();
+        int head = Mth.floor(eyeY), floor = Mth.floor(Math.nextDown(player.getY()));
+        boolean rebuild = newLevel || originX != x || originZ != z || minX != left || minZ != top
+                || maxX != right || maxZ != bottom || headY != head || floorY != floor;
+        long now = current.getGameTime();
+        if (!rebuild && tick == now) return;
         tick = now;
-        if (row == SIZE) {
-            if (now < refreshAt) return;
-            row = 0;
-        }
+        originX = x;
+        originZ = z;
+        minX = left;
+        minZ = top;
+        maxX = right;
+        maxZ = bottom;
+        headY = head;
+        floorY = floor;
+        if (minX >= maxX || minZ >= maxZ) return;
+
+        // A floor or chunk change replaces the whole slice at once; block edits are refreshed in strips.
+        if (rebuild || nextZ >= maxZ) nextZ = minZ;
+        int end = rebuild ? maxZ : Math.min(maxZ, nextZ + ROWS_PER_TICK);
+        updateRows(nextZ, end);
+        nextZ = end;
+        texture.upload();
+    }
+
+    private void updateRows(int start, int end) {
         NativeImage pixels = texture.getPixels();
-        int end = Math.min(SIZE, row + ROWS_PER_TICK);
-        for (; row < end; row++) {
-            int blockZ = Mth.floor(z + (row + .5f) * depth / SIZE);
-            for (int col = 0; col < SIZE; col++) {
-                int blockX = Mth.floor(x + (col + .5f) * width / SIZE);
-                pixels.setPixelRGBA(col, row, sample(blockX, blockZ, pixels.getPixelRGBA(col, row)));
+        for (int cz = start >> 4; cz <= (end - 1) >> 4; cz++) {
+            int z0 = Math.max(start, cz << 4), z1 = Math.min(end, (cz + 1) << 4);
+            for (int cx = minX >> 4; cx <= (maxX - 1) >> 4; cx++) {
+                int x0 = Math.max(minX, cx << 4), x1 = Math.min(maxX, (cx + 1) << 4);
+                LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) {
+                    pixels.fillRect(x0 - originX, z0 - originZ, x1 - x0, z1 - z0, BELOW);
+                    continue;
+                }
+                for (int z = z0; z < z1; z++) {
+                    for (int x = x0; x < x1; x++) {
+                        pixels.setPixelRGBA(x - originX, z - originZ, sample(chunk, x, z));
+                    }
+                }
             }
         }
-        texture.upload();
-        if (row == SIZE) refreshAt = now + 45;
     }
 
-    private int sample(int bx, int bz, int cached) {
-        if (!level.hasChunk(bx >> 4, bz >> 4)) return cached;
-        int height = height(bx, bz);
-        column.set(bx, height - 1, bz);
-        var state = level.getBlockState(column);
-        int rgb = state.getMapColor(level, column).col;
-        if (state.isAir()) return UNKNOWN;
-        int luminance = rgb == 0 ? 114 : ((rgb >> 16 & 255) * 3 + (rgb >> 8 & 255) * 6 + (rgb & 255)) / 10;
-        int north = (bz & 15) == 0 && !level.hasChunk(bx >> 4, (bz - 1) >> 4) ? height : height(bx, bz - 1);
-        int west = (bx & 15) == 0 && !level.hasChunk((bx - 1) >> 4, bz >> 4) ? height : height(bx - 1, bz);
-        int relief = Mth.clamp((height - north) * 13 + (height - west) * 9, -44, 52);
-        int elevation = Mth.clamp((height - floorY - 2) * 4, -12, 54);
-        int shade = Mth.clamp(35 + luminance * 3 / 8 + elevation + relief, 24, 190);
-        return 0xFF000000 | (shade + 4) << 16 | (shade + 2) << 8 | shade;
+    private int sample(LevelChunk chunk, int x, int z) {
+        if (headY > floorY && occupied(chunk, x, headY, z)) {
+            return occupied(chunk, x, headY - 1, z) ? WALL : OBSTACLE;
+        }
+        if (headY - 1 > floorY && occupied(chunk, x, headY - 1, z)) return OBSTACLE;
+        // Nothing lower than the player's floor can change this column's shade.
+        return occupied(chunk, x, floorY, z) ? FLOOR : BELOW;
     }
 
-    private int height(int bx, int bz) { return level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz); }
+    private boolean occupied(LevelChunk chunk, int x, int y, int z) {
+        var state = chunk.getBlockState(column.set(x, y, z));
+        return !state.isAir() && !state.is(Blocks.WATER) && !state.is(Blocks.BUBBLE_COLUMN);
+    }
 
-    void draw(GuiGraphics graphics, int x, int y, int width, int height) {
-        if (texture != null) graphics.blit(TEXTURE, x, y, width, height, 0, 0, SIZE, SIZE, SIZE, SIZE);
+    void draw(GuiGraphics graphics, int anchorX, int anchorZ) {
+        if (texture == null || minX >= maxX || minZ >= maxZ) return;
+        int w = maxX - minX, h = maxZ - minZ;
+        graphics.blit(TEXTURE, minX - anchorX, minZ - anchorZ, w, h, minX - originX, minZ - originZ,
+                w, h, SIZE, SIZE);
     }
 
     void close() {
         if (texture != null) Minecraft.getInstance().getTextureManager().release(TEXTURE);
         texture = null;
         level = null;
-        row = 0;
         tick = Long.MIN_VALUE;
-        refreshAt = 0;
     }
 }
