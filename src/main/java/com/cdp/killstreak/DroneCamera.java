@@ -308,6 +308,11 @@ public final class DroneCamera {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void pointCamera(ViewportEvent.ComputeCameraAngles event) {
+        applyRemoteAngles(event);
+        MortarCameraShake.apply(event);
+    }
+
+    private static void applyRemoteAngles(ViewportEvent.ComputeCameraAngles event) {
         var client = Minecraft.getInstance();
         if (anchor == null || event.getCamera().getEntity() != anchor || client.player == null) return;
         limitViewPitch();

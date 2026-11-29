@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.cdp.killstreak'
-version = '1.12.5'
+version = '1.12.6'
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 minecraft {

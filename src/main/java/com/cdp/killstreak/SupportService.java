@@ -26,7 +26,9 @@ import net.minecraft.util.Mth;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.DoubleSupplier;
 
 final class SupportService {
@@ -225,8 +227,8 @@ final class SupportService {
                 discardModel();
                 Vec3 impact = surface(hit);
                 source.setPos(impact);
-                MortarEffects.impact(level, match, impact);
-                blastDamage(owner, match, source, impact, radius, damage, lethalRadius);
+                var damaged = blastDamage(owner, match, source, impact, radius, damage, lethalRadius);
+                MortarEffects.impact(level, match, impact, damaged, Math.min(lethalRadius, radius));
                 return true;
             }
 
@@ -521,9 +523,11 @@ final class SupportService {
         blastDamage(owner, team, source, center, radius, damage, 0);
     }
 
-    private static void blastDamage(ServerPlayer owner, StreakService.Match team, Entity source, Vec3 center,
-                                    double radius, float damage, double lethalRadius) {
-        if (damage <= 0 || radius <= 0) return;
+    private static Map<ServerPlayer, Double> blastDamage(ServerPlayer owner, StreakService.Match team, Entity source,
+                                                         Vec3 center, double radius, float damage, double lethalRadius) {
+        if (damage <= 0 || radius <= 0) return Map.of();
+        boolean mortar = source instanceof BarrageMarker;
+        Map<ServerPlayer, Double> damageDistancesSquared = mortar ? new HashMap<>() : Map.of();
         double innerRadius = Mth.clamp(lethalRadius, 0, radius);
         var level = owner.serverLevel();
         var area = team.room().mapArea().getBlockInclusiveAABB();
@@ -533,17 +537,23 @@ final class SupportService {
             if (!self && !enemy(player, team, area)) continue;
             AABB bounds = player.getBoundingBox();
             Vec3 target = bounds.getCenter();
-            double distance = source instanceof BarrageMarker ? Math.sqrt(bounds.distanceToSqr(center)) : center.distanceTo(target);
-            boolean lethal = innerRadius > 0 && distance <= innerRadius;
-            if ((!lethal && distance >= radius) || !clearShot(level, source, center, target)) continue;
+            double distanceSquared = mortar ? bounds.distanceToSqr(center) : center.distanceToSqr(target);
+            boolean lethal = innerRadius > 0 && distanceSquared <= innerRadius * innerRadius;
+            if ((!lethal && distanceSquared >= radius * radius) || !clearShot(level, source, center, target)) continue;
             // Some CDP modes reject a self-attributed explosion as friendly fire.
             DamageSource hit = self ? level.damageSources().explosion(null, null) : cause;
             if (lethal) hit = new LethalBlastSource(hit);
             float amount = lethal ? lethalBlastDamage(player, hit)
-                    : (float) (damage * ((radius - distance) / (radius - innerRadius)));
+                    : (float) (damage * ((radius - Math.sqrt(distanceSquared)) / (radius - innerRadius)));
+            float health = player.getHealth(), absorption = player.getAbsorptionAmount();
             if (self) StreakService.hurtByOwnBlast(player, hit, amount);
             else player.hurt(hit, amount);
+            // Some match modes restore health immediately and move the eliminated player to spectator.
+            if (mortar && (player.getHealth() < health || player.getAbsorptionAmount() < absorption || player.isSpectator())) {
+                damageDistancesSquared.put(player, distanceSquared);
+            }
         }
+        return damageDistancesSquared;
     }
 
     private static final class LethalBlastSource extends DamageSource {

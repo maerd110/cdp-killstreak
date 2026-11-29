@@ -15,21 +15,23 @@ import net.minecraft.world.phys.Vec3;
 
 final class MortarShockwaveParticle extends TextureSheetParticle {
     private static final int SEGMENTS = 60;
-    private static final int PHASE_TICKS = 2;
-    private static final int TRAVEL_TICKS = PHASE_TICKS * 2;
-    private static final int FAST_STEPS = 8;
+    private static final int RADIUS = 35;
+    private static final double STEP_LENGTH = .5;
+    private static final int TOTAL_STEPS = (int) (RADIUS / STEP_LENGTH);
+    private static final int FAST_TICKS = 8;
+    private static final int FAST_STEPS = 6;
     private static final int SLOW_STEPS = FAST_STEPS / 2;
-    private static final int TOTAL_STEPS = PHASE_TICKS * (FAST_STEPS + SLOW_STEPS);
-    private static final double STEP_LENGTH = 18.0 / TOTAL_STEPS;
+    private static final int TRAVEL_TICKS = FAST_TICKS + Mth.ceil((TOTAL_STEPS - FAST_TICKS * FAST_STEPS) / (double) SLOW_STEPS);
     private final double stepX, stepZ;
     private final int dustStep;
     private final TextureAtlas atlas;
     private int stepsTaken;
 
-    private MortarShockwaveParticle(ClientLevel level, Vec3 center, double angle, TextureAtlas atlas, boolean leavesDust) {
+    private MortarShockwaveParticle(ClientLevel level, Vec3 center, double angle, TextureAtlas atlas) {
         super(level, center.x, center.y + .12, center.z);
         this.atlas = atlas;
-        dustStep = leavesDust ? random.nextInt(TOTAL_STEPS) : -1;
+        // Outer rings cover more ground. Weight the deposit radius by area.
+        dustStep = (int) (Math.sqrt(random.nextDouble()) * TOTAL_STEPS);
         stepX = Math.cos(angle) * STEP_LENGTH;
         stepZ = Math.sin(angle) * STEP_LENGTH;
         setSprite(MortarTrailParticle.smokeSprite(atlas, random.nextInt(12)));
@@ -47,7 +49,7 @@ final class MortarShockwaveParticle extends TextureSheetParticle {
         double phase = level.random.nextDouble() * Mth.TWO_PI;
         for (int i = 0; i < SEGMENTS; i++) {
             double angle = phase + Mth.TWO_PI * (i + level.random.nextDouble() * .25) / SEGMENTS;
-            client.particleEngine.add(new MortarShockwaveParticle(level, center, angle, atlas, i % 6 == 0));
+            client.particleEngine.add(new MortarShockwaveParticle(level, center, angle, atlas));
         }
     }
 
@@ -72,7 +74,7 @@ final class MortarShockwaveParticle extends TextureSheetParticle {
             remove();
             return;
         }
-        int steps = age <= PHASE_TICKS ? FAST_STEPS : SLOW_STEPS;
+        int steps = Math.min(age <= FAST_TICKS ? FAST_STEPS : SLOW_STEPS, TOTAL_STEPS - stepsTaken);
         for (int i = 0; i < steps; i++, stepsTaken++) {
             double nextX = x + stepX, nextZ = z + stepZ;
             var hit = level.clip(new ClipContext(new Vec3(nextX, y + 1, nextZ), new Vec3(nextX, y - 1.5, nextZ),
