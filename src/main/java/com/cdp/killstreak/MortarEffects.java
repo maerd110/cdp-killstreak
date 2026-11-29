@@ -33,10 +33,11 @@ final class MortarEffects {
         RewardSounds.matchSound(level, match, at, "strike_impact", 1.42f, .94f + level.random.nextFloat() * .12f);
         for (var player : level.players()) {
             if (player.distanceToSqr(at) > VIEW_RANGE_SQUARED || !RewardSounds.inMatch(player, match)) continue;
-            level.sendParticles(player, ParticleTypes.EXPLOSION_EMITTER, true, at.x, at.y + .50, at.z, 3, .95, .20, .95, 0);
-            level.sendParticles(player, ParticleTypes.POOF, true, at.x, at.y + .42, at.z, 44, 2.25, .22, 2.25, .13);
-            level.sendParticles(player, ParticleTypes.LARGE_SMOKE, true, at.x, at.y + .85, at.z, 32, 1.50, .65, 1.50, .085);
-            level.sendParticles(player, ParticleTypes.CAMPFIRE_COSY_SMOKE, true, at.x, at.y + .62, at.z, 12, 1.05, .32, 1.05, .035);
+            StreakNetwork.sendMortarShockwave(player, at);
+            level.sendParticles(player, ParticleTypes.EXPLOSION_EMITTER, true, at.x, at.y + .50, at.z, 3, 1.05, .20, 1.05, 0);
+            level.sendParticles(player, ParticleTypes.POOF, true, at.x, at.y + .42, at.z, 44, 2.50, .22, 2.50, .13);
+            level.sendParticles(player, ParticleTypes.LARGE_SMOKE, true, at.x, at.y + .85, at.z, 32, 1.70, .65, 1.70, .085);
+            level.sendParticles(player, ParticleTypes.CAMPFIRE_COSY_SMOKE, true, at.x, at.y + .62, at.z, 12, 1.18, .32, 1.18, .035);
         }
     }
 }

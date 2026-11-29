@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.ArrayList;
 
 final class StreakNetwork {
-    private static final String VERSION = "31";
+    private static final String VERSION = "32";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(KillstreakMod.id("play"),
             () -> VERSION, VERSION::equals, VERSION::equals);
 
@@ -173,6 +173,12 @@ final class StreakNetwork {
                         buffer.readBoolean()))
                 .consumerMainThread((message, context) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                         () -> () -> CareSmokeParticle.emit(message.ground(), message.ally()))).add();
+        CHANNEL.messageBuilder(MortarShockwave.class, 26, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder((message, buffer) -> buffer.writeDouble(message.center().x).writeDouble(message.center().y)
+                        .writeDouble(message.center().z))
+                .decoder(buffer -> new MortarShockwave(new Vec3(buffer.readDouble(), buffer.readDouble(), buffer.readDouble())))
+                .consumerMainThread((message, context) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                        () -> () -> MortarShockwaveParticle.emit(message.center()))).add();
     }
 
     static void send(ServerPlayer player, View view) { CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), view); }
@@ -209,6 +215,9 @@ final class StreakNetwork {
     }
     static void sendRotor(ServerPlayer player, RotorFeed feed) { CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), feed); }
     static void sendMortarTrail(ServerPlayer player, MortarTrail trail) { CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), trail); }
+    static void sendMortarShockwave(ServerPlayer player, Vec3 center) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new MortarShockwave(center));
+    }
     static void sendRadar(ServerPlayer player, UavRadarPacket view) { CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), view); }
     static void sendRewardTiers(ServerPlayer player, List<Choice> choices) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new RewardTiers(choices));
@@ -220,6 +229,7 @@ final class StreakNetwork {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new Radio(reward, ally, user));
     }
 
+    record MortarShockwave(Vec3 center) {}
     record MortarTrail(Vec3 from, Vec3 to) {
         void write(FriendlyByteBuf buffer) {
             buffer.writeDouble(from.x).writeDouble(from.y).writeDouble(from.z);

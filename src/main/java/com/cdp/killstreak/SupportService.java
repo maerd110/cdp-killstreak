@@ -70,7 +70,7 @@ final class SupportService {
         private static final int START_DELAY = 100;
         private static final int REPORT_LEAD_TICKS = 80;
         private static final int SCATTER_RADIUS = 20;
-        private static final double AIRBURST_HEIGHT = 6;
+        private static final double AIRBURST_HEIGHT = 7;
         private static final List<MortarArc> APPROACH_ARCS = List.of(MortarArc.STANDARD, MortarArc.STEEP);
 
         final ServerPlayer owner;
@@ -231,7 +231,7 @@ final class SupportService {
             }
 
             private Vec3 airburstPoint(Vec3 from, Vec3 to) {
-                // Sweep the segment six blocks lower to interpolate the crossing between ticks.
+                // Sweep below the shell to interpolate the height crossing between ticks.
                 var hit = trace(from.add(0, -AIRBURST_HEIGHT, 0), to.add(0, -AIRBURST_HEIGHT, 0));
                 if (hit.getType() == HitResult.Type.BLOCK) return hit.getLocation().add(0, AIRBURST_HEIGHT, 0);
                 // A raised ledge can enter the vertical gap sideways during this tick.

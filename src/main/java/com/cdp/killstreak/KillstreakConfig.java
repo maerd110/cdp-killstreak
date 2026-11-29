@@ -107,7 +107,7 @@ final class KillstreakConfig {
         CARE_PACKAGE_SETTINGS = List.of(new Setting("kills", 3, 13, true, CARE_PACKAGE_KILLS));
         MORTAR_KILLS = tier(builder, "clusterMortar", 7);
         MORTAR_RADIUS = builder.comment("Ground impact damage radius in blocks.")
-                .defineInRange("clusterMortar.radius", 8.0, 2.0, MAX_MORTAR_RADIUS);
+                .defineInRange("clusterMortar.radius", 9.0, 2.0, MAX_MORTAR_RADIUS);
         MORTAR_RADIUS_MIGRATED = builder.define("clusterMortar.radiusDefaultsUpdated", false);
         MORTAR_LETHAL_RADIUS = builder.comment("Lethal radius in blocks, limited to the damage radius. Set to 0 to disable.")
                 .defineInRange("clusterMortar.lethalRadius", 4.0, 0.0, MAX_MORTAR_RADIUS);
@@ -201,7 +201,7 @@ final class KillstreakConfig {
         if (event.getConfig().getSpec() == SPEC && event.getConfig().getConfigData() instanceof CommentedFileConfig file) {
             settingsFile = file;
             if (!MORTAR_RADIUS_MIGRATED.get()) {
-                if (MORTAR_RADIUS.get() == 7.0) MORTAR_RADIUS.set(8.0);
+                if (MORTAR_RADIUS.get() == 7.0) MORTAR_RADIUS.set(MORTAR_RADIUS.getDefault());
                 MORTAR_RADIUS_MIGRATED.set(true);
                 file.save();
             }
