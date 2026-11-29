@@ -75,6 +75,6 @@ abstract class BackpackEditorMixin extends Screen {
         int y = firstItem.getY() + firstItem.getHeight() + gap;
         int rowWidth = secondItem.getX() + secondItem.getWidth() - x;
         killstreak$rewardCards = BackpackRewardsScreen.loadoutCards(this, data, () -> bagId, editing, x, y, rowWidth);
-        killstreak$rewardCards.forEach(this::addRenderableWidget);
+        for (Button card : killstreak$rewardCards) addRenderableWidget(card);
     }
 }
