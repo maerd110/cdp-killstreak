@@ -68,7 +68,7 @@ final class SupportService {
     private static final class Barrage {
         private static final int SHELL_COUNT = 12;
         private static final int START_DELAY = 100;
-        private static final int REPORT_LEAD_TICKS = 60;
+        private static final int REPORT_LEAD_TICKS = 80;
         private static final int SCATTER_RADIUS = 20;
         private static final double AIRBURST_HEIGHT = 6;
         private static final List<MortarArc> APPROACH_ARCS = List.of(MortarArc.STANDARD, MortarArc.STEEP);

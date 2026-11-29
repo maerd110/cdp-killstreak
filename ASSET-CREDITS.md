@@ -20,6 +20,8 @@ The rover engine and tire loops are synthesized.
 - DylanTheFish, [Propeller](https://freesound.org/s/457013/).
 - qubodup, [Cannon Shot](https://freesound.org/s/187767/), [Machine Gun Shot](https://freesound.org/s/67585/), [30 mm single shot](https://freesound.org/s/162258/), [Rocket Launch](https://freesound.org/s/840511/), and [Jet Plane Flyby](https://freesound.org/s/189446/).
 
+The mortar firing report, airburst, and two ground impacts use recordings supplied for this mod and mixed down to mono.
+
 ## Model references
 
 The helicopter uses the user-supplied `Mi-24_Hind.bbmodel` mesh and its embedded camouflage and glazing textures. The gunship mesh uses [U.S. Air Force AC-130U photographs](https://www.af.mil/News/Photos/igphoto/2002602212/) as a reference for its airframe.

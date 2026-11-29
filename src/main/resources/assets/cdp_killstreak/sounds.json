@@ -123,6 +123,11 @@
       "cdp_killstreak:flight/mortar_departure"
     ]
   },
+  "mortar_airburst": {
+    "sounds": [
+      {"name": "cdp_killstreak:flight/mortar_airburst", "attenuation_distance": 95}
+    ]
+  },
   "rotor_drone": {
     "sounds": [
       {
@@ -189,7 +194,8 @@
   },
   "strike_impact": {
     "sounds": [
-      {"name": "cdp_killstreak:flight/impact_heavy", "attenuation_distance": 158}
+      {"name": "cdp_killstreak:flight/mortar_impact_1", "attenuation_distance": 158},
+      {"name": "cdp_killstreak:flight/mortar_impact_2", "attenuation_distance": 158}
     ]
   }
 }

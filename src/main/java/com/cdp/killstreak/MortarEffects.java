@@ -20,7 +20,7 @@ final class MortarEffects {
     }
 
     static void airburst(ServerLevel level, StreakService.Match match, Vec3 at) {
-        RewardSounds.matchSound(level, match, at, "impact_medium", 1.05f, 1.06f + level.random.nextFloat() * .10f);
+        RewardSounds.matchSound(level, match, at, "mortar_airburst", 1.05f, 1.06f + level.random.nextFloat() * .10f);
         for (var player : level.players()) {
             if (player.distanceToSqr(at) > VIEW_RANGE_SQUARED || !RewardSounds.inMatch(player, match)) continue;
             level.sendParticles(player, ParticleTypes.EXPLOSION, true, at.x, at.y, at.z, 2, .30, .18, .30, 0);

@@ -38,6 +38,7 @@ final class RewardSounds {
         register("missile_launch", 166);
         register("missile_boost", 170);
         register("mortar_departure", 100);
+        register("mortar_airburst", 95);
         register("strike_flyby", 230);
         register("strike_drop", 200);
         register("strike_impact", 150);
