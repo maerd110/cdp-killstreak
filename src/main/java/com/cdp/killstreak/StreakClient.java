@@ -30,6 +30,7 @@ public final class StreakClient {
     private static final int ACTIVE = 0xFFE0C788;
     private static StreakNetwork.View state = StreakNetwork.View.CLEAR;
     private static List<StreakNetwork.RewardView> orderedRewards = List.of();
+    private static StreakNetwork.RewardView bonus;
 
     private StreakClient() {}
 
@@ -44,7 +45,10 @@ public final class StreakClient {
         }
         if (changedEntity) RewardCallInClient.remoteChanged(view.phase(), view.entityId(), hadRemoteView);
         state = view;
-        orderedRewards = view.rewards().stream().sorted(Comparator.comparingInt(StreakNetwork.RewardView::threshold)
+        bonus = view.rewards().stream().filter(reward -> reward.slot() == CarePackageService.BONUS_SLOT)
+                .findFirst().orElse(null);
+        orderedRewards = view.rewards().stream().filter(reward -> reward.slot() < CarePackageService.BONUS_SLOT)
+                .sorted(Comparator.comparingInt(StreakNetwork.RewardView::threshold)
                 .thenComparingInt(StreakNetwork.RewardView::slot)).toList();
         ClientRewardInput.syncLocks();
     }
@@ -60,6 +64,8 @@ public final class StreakClient {
     static int remoteCooldown() { return state.cooldown(); }
     static int cannonAmmo(int index) { return state.cannons().at(index); }
     static boolean hasSlots() { return !orderedRewards.isEmpty(); }
+    static boolean hasBonus() { return bonus != null; }
+    static boolean canClaimInfectionDrop() { return state.canClaimInfectionDrop(); }
 
     static ResourceLocation rewardIcon(ResourceLocation reward) {
         return new ResourceLocation(reward.getNamespace(), "textures/gui/reward/" + reward.getPath() + ".png");
@@ -67,7 +73,12 @@ public final class StreakClient {
 
     static boolean handleSlot(int position) {
         if (position < 0 || position >= orderedRewards.size()) return false;
-        var reward = orderedRewards.get(position);
+        return useReward(orderedRewards.get(position));
+    }
+
+    static boolean handleBonus() { return bonus != null && useReward(bonus); }
+
+    private static boolean useReward(StreakNetwork.RewardView reward) {
         if (reward.available() || roverAutonomous() && reward.slot() == state.activeSlot()) {
             if (reward.id().equals(StreakRewards.MORTAR.id())) {
                 int request = RewardCallInClient.requestGuide();
@@ -88,6 +99,7 @@ public final class StreakClient {
         ClientRewardInput.updateGuideAim(client);
         FlightAudio.tick(client);
         UavRadarClient.tick(client);
+        CarePackageClient.tick(client);
     }
 
     @SubscribeEvent
@@ -97,6 +109,7 @@ public final class StreakClient {
         BackpackRewardsScreen.receiveTiers(List.of());
         UavRadarClient.receive(UavRadarPacket.CLEAR);
         RewardNotices.clear();
+        CarePackageClient.clear();
         FlightAudio.close(Minecraft.getInstance());
     }
 
@@ -122,20 +135,29 @@ public final class StreakClient {
             graphics.drawCenteredString(client.font, prompt, width / 2, height - 57, 0xFFD2E1D6);
         }
         if (RewardCallInClient.guiding()) RewardCallInClient.drawGuideHud(graphics, width, height);
+        CarePackageClient.draw(graphics, width, height);
+        int radarBottom = CarePackageClient.drawDropCountdown(graphics, width, UavRadarClient.bottom(height),
+                state.infectionDropSeconds());
         int count = orderedRewards.size();
-        if (count == 0) return;
+        int visible = count + (bonus == null ? 0 : 1);
+        if (visible == 0) return;
         int bottom = height * 5 / 6;
-        int tile = Math.min(TILE, (bottom - UavRadarClient.bottom(height) - 6 - GAP * (count - 1)) / count);
+        int tile = Math.min(TILE, (bottom - radarBottom - 6 - GAP * (visible - 1)) / visible);
         if (tile < 8) return;
         int barX = width - BAR_WIDTH - 7;
         int left = barX - GAP - tile;
-        drawProgress(graphics, barX, bottom, tile);
-        for (int i = 0; i < count; i++) {
-            var reward = orderedRewards.get(i);
+        if (count > 0) drawProgress(graphics, barX, bottom, tile);
+        for (int i = 0; i < visible; i++) {
+            boolean delivered = i == count;
+            var reward = delivered ? bonus : orderedRewards.get(i);
             int y = bottom - tile - (tile + GAP) * i;
             boolean active = reward.slot() == state.activeSlot();
             int edge = active ? ACTIVE : reward.available() ? 0xDAF1E7BC : 0x925B6363;
             int background = active ? 0xCB4C4028 : reward.available() ? 0xCB38402F : 0xAD191D21;
+            if (delivered) {
+                edge = 0xFFEDBD69;
+                background = 0xDE4F3D25;
+            }
             graphics.fill(left, y, left + tile, y + tile, background);
             graphics.renderOutline(left, y, tile, tile, edge);
             ResourceLocation icon = rewardIcon(reward.id());
@@ -147,7 +169,8 @@ public final class StreakClient {
             graphics.blit(icon, left + inset, y + inset, iconSize, iconSize, 0, 0, ICON_SIZE, ICON_SIZE, ICON_SIZE, ICON_SIZE);
             graphics.setColor(1f, 1f, 1f, 1f);
             RenderSystem.disableBlend();
-            String shortcut = ClientRewardInput.SLOTS.get(i).getTranslatedKeyMessage().getString();
+            String shortcut = (delivered ? ClientRewardInput.CARE_BONUS : ClientRewardInput.SLOTS.get(i))
+                    .getTranslatedKeyMessage().getString();
             if (client.font.width(shortcut) <= 19) {
                 graphics.drawString(client.font, shortcut, left - client.font.width(shortcut) - 4,
                         y + (tile - client.font.lineHeight) / 2, edge, true);
@@ -209,6 +232,9 @@ public final class StreakClient {
             event.registerEntityRenderer(KillstreakMod.MISSILE.get(), MissileRenderer::new);
             event.registerEntityRenderer(KillstreakMod.HELICOPTER.get(), SupportAircraftRenderer::new);
             event.registerEntityRenderer(KillstreakMod.GUNSHIP.get(), SupportAircraftRenderer::new);
+            event.registerEntityRenderer(KillstreakMod.CARE_MARKER.get(), CarePackageRenderer::new);
+            event.registerEntityRenderer(KillstreakMod.CARE_CARRIER.get(), CarePackageRenderer::new);
+            event.registerEntityRenderer(KillstreakMod.CARE_CRATE.get(), CarePackageRenderer::new);
         }
     }
 }

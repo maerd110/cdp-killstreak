@@ -94,6 +94,16 @@ final class RewardSounds {
         }
     }
 
+    static void cargoRotor(ServerLevel level, StreakService.Match match, CarePackageEntity carrier, float activity) {
+        var kind = StreakNetwork.VehicleSoundKind.CARGO;
+        var packet = new StreakNetwork.RotorFeed(carrier.getId(), carrier.position(), false, kind, activity);
+        for (var listener : level.players()) {
+            if (listener.distanceToSqr(carrier) <= kind.range * kind.range && inMatch(listener, match)) {
+                StreakNetwork.sendRotor(listener, packet);
+            }
+        }
+    }
+
     static String cannonSound(int weapon) {
         return switch (weapon) {
             case 0 -> "cannon_light";

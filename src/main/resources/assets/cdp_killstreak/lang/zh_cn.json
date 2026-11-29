@@ -148,5 +148,19 @@
   "hud.cdp_killstreak.tablet.rover_status": "地面遥控",
   "hud.cdp_killstreak.tablet.missile_status": "制导链路",
   "hud.cdp_killstreak.tablet.start": "启动",
-  "hud.cdp_killstreak.tablet.disconnect": "结束链接"
+  "hud.cdp_killstreak.tablet.disconnect": "结束链接",
+  "reward.cdp_killstreak.care_package": "空投奖励",
+  "key.cdp_killstreak.care_claim": "领取空投箱",
+  "key.cdp_killstreak.care_bonus": "使用空投获得的奖励",
+  "key.cdp_killstreak.care_cancel": "收起空投信标",
+  "hud.cdp_killstreak.care_throw": "[%1$s] 投掷信标   [%2$s] 收起",
+  "hud.cdp_killstreak.care_hold": "长按 [%s] 领取空投箱",
+  "hud.cdp_killstreak.infection_airdrop_countdown": "距离下次空投 %s 秒",
+  "message.cdp_killstreak.care_invalid": "信标落点缺少空投净空或超出赛场，已保留空投奖励。",
+  "message.cdp_killstreak.care_slot_full": "请先使用第四槽里的空投奖励。",
+  "message.cdp_killstreak.care_claimed": "空投获得 · %s",
+  "message.cdp_killstreak.infection_airdrop": "幸存者空投即将抵达，留意信标烟雾。",
+  "entity.cdp_killstreak.care_marker": "空投烟雾信标",
+  "entity.cdp_killstreak.care_carrier": "Mi-24 空投运输机",
+  "entity.cdp_killstreak.care_crate": "空投箱"
 }

@@ -5,6 +5,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.particle.TextureSheetParticle;
 import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -20,11 +21,15 @@ final class MortarTrailParticle extends TextureSheetParticle {
 
     private MortarTrailParticle(ClientLevel level, Vec3 point, TextureAtlas atlas) {
         super(level, point.x, point.y, point.z);
-        setSprite(atlas.getSprite(CAMPFIRE_SPRITES[random.nextInt(CAMPFIRE_SPRITES.length)]));
+        setSprite(smokeSprite(atlas, random.nextInt(CAMPFIRE_SPRITES.length)));
         quadSize = .36f + random.nextFloat() * .15f;
         lifetime = 30 + random.nextInt(16);
         alpha = .78f;
         oRoll = roll = random.nextFloat() * Mth.TWO_PI;
+    }
+
+    static TextureAtlasSprite smokeSprite(TextureAtlas atlas, int index) {
+        return atlas.getSprite(CAMPFIRE_SPRITES[index]);
     }
 
     static void emit(Vec3 from, Vec3 to) {

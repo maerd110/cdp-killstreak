@@ -16,6 +16,9 @@ import java.util.List;
 
 final class KillstreakConfig {
     static final List<Integer> TIERS = List.of(3, 5, 7, 9, 11, 13);
+    static final ForgeConfigSpec.ConfigValue<Integer> CARE_PACKAGE_KILLS;
+    static final ForgeConfigSpec.BooleanValue CARE_PACKAGE_ENABLED;
+    static final List<Setting> CARE_PACKAGE_SETTINGS;
     static final ForgeConfigSpec SPEC;
     private static volatile CommentedFileConfig settingsFile;
     static final ForgeConfigSpec.ConfigValue<Integer> DRONE_KILLS;
@@ -99,6 +102,9 @@ final class KillstreakConfig {
         COUNTER_ENABLED = builder.define("counterUav.enabled", true);
         MISSILE_ENABLED = builder.define("missile.enabled", true);
         ATTACK_ENABLED = builder.define("attackDrone.enabled", true);
+        CARE_PACKAGE_KILLS = tier(builder, "carePackage", 5);
+        CARE_PACKAGE_ENABLED = builder.define("carePackage.enabled", true);
+        CARE_PACKAGE_SETTINGS = List.of(new Setting("kills", 3, 13, true, CARE_PACKAGE_KILLS));
         MORTAR_KILLS = tier(builder, "clusterMortar", 7);
         MORTAR_RADIUS = builder.comment("Ground impact damage radius in blocks.")
                 .defineInRange("clusterMortar.radius", 8.0, 2.0, MAX_MORTAR_RADIUS);

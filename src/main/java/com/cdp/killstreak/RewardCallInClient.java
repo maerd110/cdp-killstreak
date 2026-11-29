@@ -47,11 +47,27 @@ public final class RewardCallInClient {
     private static boolean closingTablet;
     private static final int TABLET_CLOSE_MILLIS = 1120;
     private static final float GUIDE_OPTICS_HANDOFF = .83f;
+    private static final int MARKER_RELEASE_MILLIS = 250;
+    private static final int MARKER_THROW_MILLIS = 525;
+    private static final int MARKER_STOW_MILLIS = 230;
+    private static long markerThrowStart;
+    private static long markerStowStart;
+    private static boolean markerReleased;
 
     private RewardCallInClient() {}
 
     static boolean active() { return animation != null; }
     static boolean guiding() { return animation == RewardPresentation.GUIDE; }
+    static boolean marker() { return animation == RewardPresentation.MARKER; }
+    static boolean markerThrown() { return markerThrowStart != 0; }
+    static boolean markerReady() { return marker() && !markerThrown() && markerStowStart == 0; }
+
+    static void beginMarkerThrow() {
+        if (!markerReady()) return;
+        markerThrowStart = Util.getMillis();
+        var sound = SimpleSoundInstance.forUI(SoundEvents.CHAIN_HIT, 1.48f, .31f);
+        Minecraft.getInstance().getSoundManager().play(sound);
+    }
     static int requestGuide() {
         var player = Minecraft.getInstance().player;
         if (guideRequest != 0 || player == null || !player.isAlive() || player.isSpectator()) return 0;
@@ -138,6 +154,9 @@ public final class RewardCallInClient {
         if (closingTablet && (client.player == null || !client.player.isAlive() || now - started >= duration)) {
             receive(null, 0);
         }
+        if (marker() && (client.player == null || !client.player.isAlive() || client.player.isSpectator()
+                || markerReleased && now - markerThrowStart >= MARKER_THROW_MILLIS
+                || markerStowStart != 0 && now - markerStowStart >= MARKER_STOW_MILLIS)) receive(null, 0);
     }
 
     static void receive(ResourceLocation id, int ticks) {
@@ -145,6 +164,15 @@ public final class RewardCallInClient {
     }
 
     static void receive(ResourceLocation id, int ticks, int request) {
+        if (marker() && ticks == 0 && StreakRewards.CARE_PACKAGE.id().equals(id)) {
+            if (markerThrown()) markerReleased = true;
+            else if (markerStowStart == 0) {
+                markerStowStart = Util.getMillis();
+                var sound = SimpleSoundInstance.forUI(SoundEvents.ARMOR_EQUIP_LEATHER, 0.96f, .27f);
+                Minecraft.getInstance().getSoundManager().play(sound);
+            }
+            return;
+        }
         if (id == null) {
             guideRequest = 0;
             guideHeldItem = null;
@@ -183,9 +211,16 @@ public final class RewardCallInClient {
         started = Util.getMillis();
         duration = ticks * 50;
         playedClick = false;
+        markerThrowStart = 0;
+        markerStowStart = 0;
+        markerReleased = false;
         aiming = false;
         startAimBlend = 0;
         aimChanged = started;
+        if (marker()) {
+            var sound = SimpleSoundInstance.forUI(SoundEvents.ARMOR_EQUIP_LEATHER, 1.18f, .46f);
+            Minecraft.getInstance().getSoundManager().play(sound);
+        }
         ClientRewardInput.syncLocks();
     }
 
@@ -194,7 +229,8 @@ public final class RewardCallInClient {
         var client = Minecraft.getInstance();
         var sound = SoundEvent.createVariableRangeEvent(KillstreakMod.id("radio." + suffix));
         if (id.equals(StreakRewards.ATTACK_DRONE.id()) || id.equals(StreakRewards.MORTAR.id())
-                || id.equals(StreakRewards.HELICOPTER.id()) || id.equals(StreakRewards.GUNSHIP.id()) || id.equals(StreakRewards.ROVER.id())) {
+                || id.equals(StreakRewards.HELICOPTER.id()) || id.equals(StreakRewards.GUNSHIP.id()) || id.equals(StreakRewards.ROVER.id())
+                || id.equals(StreakRewards.CARE_PACKAGE.id())) {
             sound = SoundEvents.NOTE_BLOCK_PLING.value();
         }
         client.getSoundManager().play(SimpleSoundInstance.forUI(sound, 1f, .9f));
@@ -207,6 +243,10 @@ public final class RewardCallInClient {
         if (!active() || client.player == null || StreakClient.hasRemoteView()) return;
         event.setCanceled(true);
         if (event.getHand() != InteractionHand.MAIN_HAND) return;
+        if (marker()) {
+            drawMarker(client, event);
+            return;
+        }
         float scope = aimBlend();
         if (scope > GUIDE_OPTICS_HANDOFF) return;
         float progress = Mth.clamp((Util.getMillis() - started) / (float) duration, 0, 1);
@@ -259,6 +299,28 @@ public final class RewardCallInClient {
             mesh.quadcopter(Math.max(0, progress - .48f) * 1080, progress >= .48f);
             if (reward.equals(StreakRewards.ATTACK_DRONE.id())) mesh.droneGun();
         }
+        pose.popPose();
+    }
+
+    private static void drawMarker(Minecraft client, RenderHandEvent event) {
+        var pose = event.getPoseStack();
+        var mesh = new RewardMeshes(client.getBlockRenderer(), pose, event.getMultiBufferSource(), event.getPackedLight());
+        long now = Util.getMillis();
+        float equip = smooth((now - started) / 380f);
+        if (markerStowStart != 0) equip *= 1 - smooth((now - markerStowStart) / (float) MARKER_STOW_MILLIS);
+        float time = markerThrown() ? now - markerThrowStart : 0;
+        float cock = smooth(time / 112f) * (1 - smooth((time - 118) / 142f));
+        float swing = smooth((time - 104) / 153f);
+        float recover = smooth((time - MARKER_RELEASE_MILLIS) / (MARKER_THROW_MILLIS - MARKER_RELEASE_MILLIS));
+        float idle = Mth.sin(now % 3600 * Mth.TWO_PI / 3600f) * .014f;
+        pose.pushPose();
+        pose.translate(.24 + .134 * cock - .145 * swing + .10 * recover,
+                -.76 + .49 * equip + idle + .08 * cock + .23 * swing - .54 * recover,
+                -.78 + .19 * cock - .38 * swing + .25 * recover);
+        pose.mulPose(Axis.XP.rotationDegrees(-12 - 36 * cock + 67 * swing - 34 * recover));
+        pose.mulPose(Axis.ZP.rotationDegrees(-14 - 24 * cock + 20 * swing));
+        arm(client, mesh, HumanoidArm.RIGHT, .103f, -.074f, .029f, -64 + 11 * swing, 28 - 17 * swing);
+        if (!markerReleased) CarePackageRenderer.drawMarker(mesh);
         pose.popPose();
     }
 

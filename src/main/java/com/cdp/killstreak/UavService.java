@@ -165,7 +165,8 @@ final class UavService {
                 var match = StreakService.match(player);
                 if (match == null || !match.room().dimensionId().equals(level.dimension().location().toString())) continue;
                 var room = rooms.computeIfAbsent(match.key(), key -> new Battlefield(LAYOUTS.computeIfAbsent(key,
-                        ignored -> new Layout(match.room().mapArea().getBlockInclusiveAABB(), objectives(match.room()))), new HashMap<>()));
+                        ignored -> new Layout(match.room().mapArea().getBlockInclusiveAABB(), objectives(match.room()))),
+                        new HashMap<>()));
                 room.teams().computeIfAbsent(match.team(), team -> new ArrayList<>()).add(player);
             }
         }

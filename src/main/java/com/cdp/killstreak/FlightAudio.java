@@ -202,6 +202,7 @@ final class FlightAudio {
             heardAt = clientTicks;
             layers = switch (kind) {
                 case HELICOPTER -> List.of(new RotorLoop(this, "rotor_helo", .75f, .91f), new RotorLoop(this, "engine_helo", .54f, 1f));
+                case CARGO -> List.of(new RotorLoop(this, "rotor_helo", .47f, .83f), new RotorLoop(this, "engine_helo", .26f, .91f));
                 case DRONE -> List.of(new RotorLoop(this, "rotor_drone", .44f, 1.16f));
                 case ATTACK_DRONE -> List.of(new RotorLoop(this, "rotor_drone", .54f, .95f));
                 case ROVER -> List.of(new RotorLoop(this, "rover_engine", .78f, .82f), new RotorLoop(this, "rover_wheels", .62f, .85f));

@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.ArrayList;
 
 final class StreakNetwork {
-    private static final String VERSION = "28";
+    private static final String VERSION = "31";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(KillstreakMod.id("play"),
             () -> VERSION, VERSION::equals, VERSION::equals);
 
@@ -144,12 +144,54 @@ final class StreakNetwork {
                     var sender = context.get().getSender();
                     if (sender != null) StreakService.stowGuide(sender);
                 }).add();
+        CHANNEL.messageBuilder(CareClaim.class, 21, NetworkDirection.PLAY_TO_SERVER)
+                .encoder((message, buffer) -> buffer.writeVarInt(message.entity()))
+                .decoder(buffer -> new CareClaim(buffer.readVarInt()))
+                .consumerMainThread((message, context) -> {
+                    var player = context.get().getSender();
+                    if (player != null) CarePackageService.claimInput(player, message.entity());
+                }).add();
+        CHANNEL.messageBuilder(CareProgress.class, 22, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder((message, buffer) -> buffer.writeVarInt(message.entity()).writeByte(message.elapsed()).writeByte(message.required()))
+                .decoder(buffer -> new CareProgress(buffer.readVarInt(), buffer.readUnsignedByte(), buffer.readUnsignedByte()))
+                .consumerMainThread((message, context) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                        () -> () -> CarePackageClient.progress(message.entity(), message.elapsed(), message.required()))).add();
+        CHANNEL.messageBuilder(CareMotion.class, 23, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder((message, buffer) -> {}).decoder(buffer -> new CareMotion())
+                .consumerMainThread((message, context) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                        () -> RewardCallInClient::beginMarkerThrow)).add();
+        CHANNEL.messageBuilder(StowMarker.class, 24, NetworkDirection.PLAY_TO_SERVER)
+                .encoder((message, buffer) -> {}).decoder(buffer -> new StowMarker())
+                .consumerMainThread((message, context) -> {
+                    var player = context.get().getSender();
+                    if (player != null) StreakService.stowMarker(player);
+                }).add();
+        CHANNEL.messageBuilder(CareSmoke.class, 25, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder((message, buffer) -> buffer.writeDouble(message.ground().x).writeDouble(message.ground().y)
+                        .writeDouble(message.ground().z).writeBoolean(message.ally()))
+                .decoder(buffer -> new CareSmoke(new Vec3(buffer.readDouble(), buffer.readDouble(), buffer.readDouble()),
+                        buffer.readBoolean()))
+                .consumerMainThread((message, context) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                        () -> () -> CareSmokeParticle.emit(message.ground(), message.ally()))).add();
     }
 
     static void send(ServerPlayer player, View view) { CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), view); }
     static void use(int slot) { use(slot, 0); }
     static void use(int slot, int guideRequest) { CHANNEL.sendToServer(new Use(slot, guideRequest)); }
-    static void primary() { CHANNEL.sendToServer(new Primary(RewardCallInClient.guiding() ? RemotePhase.GUIDE : StreakClient.remotePhase())); }
+    static void primary() {
+        var phase = RewardCallInClient.marker() ? RemotePhase.MARKER
+                : RewardCallInClient.guiding() ? RemotePhase.GUIDE : StreakClient.remotePhase();
+        CHANNEL.sendToServer(new Primary(phase));
+    }
+    static void stowMarker() { CHANNEL.sendToServer(new StowMarker()); }
+    static void careClaim(int target) { CHANNEL.sendToServer(new CareClaim(target)); }
+    static void careMotion(ServerPlayer player) { CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new CareMotion()); }
+    static void careProgress(ServerPlayer player, int entity, int elapsed, int required) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new CareProgress(entity, elapsed, required));
+    }
+    static void careSmoke(ServerPlayer player, Vec3 ground, boolean ally) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new CareSmoke(ground, ally));
+    }
     static void cycleCannon() { CHANNEL.sendToServer(new CycleCannon()); }
     static void aimGuide(boolean held) { CHANNEL.sendToServer(new GuideAim(held)); }
     static void stowGuide() { CHANNEL.sendToServer(new StowGuide()); }
@@ -195,8 +237,13 @@ final class StreakNetwork {
     record CycleCannon() {}
     record GuideAim(boolean held) {}
     record StowGuide() {}
+    private record CareClaim(int entity) {}
+    private record CareProgress(int entity, int elapsed, int required) {}
+    private record CareMotion() {}
+    private record StowMarker() {}
+    private record CareSmoke(Vec3 ground, boolean ally) {}
     enum VehicleSoundKind {
-        HELICOPTER(320), DRONE(66), ATTACK_DRONE(80), ROVER(72);
+        HELICOPTER(320), DRONE(66), ATTACK_DRONE(80), ROVER(72), CARGO(90);
 
         final int range;
 
@@ -391,8 +438,9 @@ final class StreakNetwork {
     }
 
     record View(int streak, int entityId, int seconds, int activeSlot, RemotePhase phase, List<RewardView> rewards,
-                int ammo, int weapon, int cooldown, CannonRounds cannons) {
-        static final View CLEAR = new View(0, -1, 0, -1, RemotePhase.NONE, List.of(), 0, 0, 0, CannonRounds.EMPTY);
+                int ammo, int weapon, int cooldown, CannonRounds cannons, boolean canClaimInfectionDrop,
+                int infectionDropSeconds) {
+        static final View CLEAR = new View(0, -1, 0, -1, RemotePhase.NONE, List.of(), 0, 0, 0, CannonRounds.EMPTY, false, 0);
 
         private void write(FriendlyByteBuf buffer) {
             buffer.writeVarInt(streak);
@@ -405,6 +453,8 @@ final class StreakNetwork {
             buffer.writeByte(weapon);
             buffer.writeVarInt(cooldown);
             if (phase == RemotePhase.GUNSHIP) cannons.write(buffer);
+            buffer.writeBoolean(canClaimInfectionDrop);
+            buffer.writeVarInt(infectionDropSeconds);
         }
 
         private static View read(FriendlyByteBuf buffer) {
@@ -413,7 +463,8 @@ final class StreakNetwork {
             var rewards = buffer.readList(RewardView::read);
             int ammo = buffer.readVarInt(), weapon = buffer.readUnsignedByte(), cooldown = buffer.readVarInt();
             return new View(streak, entity, seconds, slot, phase, rewards, ammo, weapon, cooldown,
-                    phase == RemotePhase.GUNSHIP ? CannonRounds.read(buffer) : CannonRounds.EMPTY);
+                    phase == RemotePhase.GUNSHIP ? CannonRounds.read(buffer) : CannonRounds.EMPTY, buffer.readBoolean(),
+                    buffer.readVarInt());
         }
     }
 

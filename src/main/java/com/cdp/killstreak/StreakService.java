@@ -57,13 +57,18 @@ public final class StreakService {
     private static final Map<UUID, Flight> FLIGHTS = new HashMap<>();
     private static final Map<UUID, Deployment> DEPLOYMENTS = new HashMap<>();
     private static final Set<UUID> GUIDE_AIM = new HashSet<>();
+    private static final Map<UUID, Integer> MARKER_THROWS = new HashMap<>();
     private static final List<Elimination> ELIMINATIONS = new ArrayList<>();
     private static final ThreadLocal<OwnBlast> OWN_BLAST = new ThreadLocal<>();
 
     private StreakService() {}
 
     record MatchKey(RoomId room, UUID generation) {}
-    record Match(ModeRoomReadPort room, MatchKey key, String team) {}
+    record Match(ModeRoomReadPort room, MatchKey key, String team) {
+        boolean infection() { return "infected".equals(room.gameType()); }
+        boolean survivor() { return infection() && "survivors".equals(team); }
+        boolean canUseRewards() { return !infection() || survivor(); }
+    }
     private record Deployment(ServerPlayer owner, MatchKey match, StreakRewards.Reward reward, int slot,
                               int hotbarSlot, Item heldItem, int activateAt, int guideRequest) {
         boolean switchedItem() {
@@ -77,6 +82,8 @@ public final class StreakService {
         final Set<ResourceLocation> available = new HashSet<>();
         BackpackConfig.Backpack backpack;
         List<String> slots = BackpackRewards.EMPTY;
+        ResourceLocation bonus;
+        boolean canClaimInfectionDrop;
         int streak;
         StreakNetwork.View lastView;
 
@@ -208,6 +215,7 @@ public final class StreakService {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) tickPlayer(player, now);
         SupportService.tick(server, now);
         UavService.tick(server, now);
+        CarePackageService.tick(server, now);
     }
 
     private static void acceptElimination(Elimination elimination) {
@@ -222,7 +230,7 @@ public final class StreakService {
         ServerPlayer killer = elimination.killer();
         if (killer == null) return;
         Match current = match(killer);
-        if (current == null || !current.key().equals(elimination.match())) return;
+        if (current == null || current.infection() || !current.key().equals(elimination.match())) return;
         PlayerState state = stateFor(killer, current);
         state.streak++;
         int highest = grantRewards(state);
@@ -235,6 +243,7 @@ public final class StreakService {
                 if (reward.enabled()) continue;
                 state.earned.remove(reward.id());
                 state.available.remove(reward.id());
+                if (reward.id().equals(state.bonus)) state.bonus = null;
             }
             state.slots = BackpackRewards.slots(state.backpack);
             grantRewards(state);
@@ -255,7 +264,7 @@ public final class StreakService {
 
     public static void backpackApplied(ServerPlayer player) {
         Match current = match(player);
-        if (current == null) return;
+        if (current == null || current.infection()) return;
         PlayerState state = stateFor(player, current);
         state.backpack = BackpackRewards.selected(player);
         refreshSlots(state);
@@ -268,15 +277,50 @@ public final class StreakService {
         grantRewards(state);
     }
 
+    private static String rewardId(PlayerState state, int slot) {
+        if (slot == CarePackageService.BONUS_SLOT) return state.bonus == null ? "" : state.bonus.toString();
+        return slot >= 0 && slot < state.slots.size() ? state.slots.get(slot) : "";
+    }
+
+    private static boolean available(PlayerState state, StreakRewards.Reward reward, int slot) {
+        return reward.id().toString().equals(rewardId(state, slot))
+                && (slot == CarePackageService.BONUS_SLOT || state.available.contains(reward.id()));
+    }
+
+    static boolean hasBonusSpace(ServerPlayer player, Match match) {
+        return match != null && stateFor(player, match).bonus == null;
+    }
+
+    static boolean grantBonus(ServerPlayer player, Match match, ResourceLocation reward) {
+        var state = stateFor(player, match);
+        if (state.bonus != null) return false;
+        state.bonus = reward;
+        sendView(player, state, FLIGHTS.get(player.getUUID()), player.server.getTickCount());
+        return true;
+    }
+
+    static boolean refundCarePackage(ServerPlayer player, MatchKey delivery, int slot) {
+        var state = PLAYERS.get(player.getUUID());
+        if (state == null || !state.match.equals(delivery) || slot == CarePackageService.BONUS_SLOT
+                || !StreakRewards.CARE_PACKAGE.enabled()) return false;
+        state.available.add(StreakRewards.CARE_PACKAGE.id());
+        return true;
+    }
+
     private static void tickPlayer(ServerPlayer player, int now) {
         Match current = match(player);
         if (current == null) {
             if (PLAYERS.remove(player.getUUID()) != null) StreakNetwork.send(player, StreakNetwork.View.CLEAR);
             stopDeployment(player, true);
             stopFlight(player);
+            CarePackageService.clearClaim(player);
             return;
         }
         PlayerState state = stateFor(player, current);
+        if (!current.canUseRewards()) {
+            state.bonus = null;
+            CarePackageService.clearClaim(player);
+        }
         if (player.isSpectator() || !current.room().canDealDamage()) state.resetLife();
         refreshSlots(state);
         finishDeployment(player, state, current, now);
@@ -341,12 +385,14 @@ public final class StreakService {
     private static PlayerState stateFor(ServerPlayer player, Match match) {
         UUID id = player.getUUID();
         PlayerState state = PLAYERS.get(id);
-        if (state != null && state.match.equals(match.key())) return state;
-        stopDeployment(player, true);
-        stopFlight(player);
-        state = new PlayerState(match.key(), BackpackRewards.selected(player));
-        refreshSlots(state);
-        PLAYERS.put(id, state);
+        if (state == null || !state.match.equals(match.key())) {
+            stopDeployment(player, true);
+            stopFlight(player);
+            state = new PlayerState(match.key(), match.infection() ? null : BackpackRewards.selected(player));
+            refreshSlots(state);
+            PLAYERS.put(id, state);
+        }
+        state.canClaimInfectionDrop = match.survivor() && activeMatch(player, match);
         return state;
     }
 
@@ -359,6 +405,9 @@ public final class StreakService {
             rewards.add(new StreakNetwork.RewardView(slot, reward.id(), reward.threshold().getAsInt(), available,
                     !available && state.earned.contains(reward.id())));
         }
+        if (state.bonus != null) {
+            rewards.add(new StreakNetwork.RewardView(CarePackageService.BONUS_SLOT, state.bonus, 0, true, false));
+        }
         int entityId = flight == null ? -1 : flight.aircraft.getId();
         int seconds = flight == null ? 0 : (flight.expires - now + 19) / 20;
         boolean gunship = flight != null && flight.phase == RemotePhase.GUNSHIP;
@@ -369,7 +418,8 @@ public final class StreakService {
                 flight == null ? 0 : flight.cannon,
                 gunship ? Math.max(0, Math.max(flight.switchReady, flight.cannonNext[flight.cannon]) - now) : 0,
                 gunship ? new StreakNetwork.CannonRounds(flight.cannonAmmo[0], flight.cannonAmmo[1], flight.cannonAmmo[2])
-                        : StreakNetwork.CannonRounds.EMPTY);
+                        : StreakNetwork.CannonRounds.EMPTY, state.canClaimInfectionDrop,
+                state.canClaimInfectionDrop ? CarePackageService.secondsUntilInfectionDrop(state.match, now) : 0);
         if (view.equals(state.lastView)) return;
         StreakNetwork.send(player, view);
         state.lastView = view;
@@ -415,10 +465,11 @@ public final class StreakService {
             }
             return false;
         }
-        if (state == null || !state.match.equals(current.key()) || slot < 0 || slot >= state.slots.size()) return false;
+        if (state == null || !state.match.equals(current.key())) return false;
         refreshSlots(state);
-        var reward = StreakRewards.byId(state.slots.get(slot)).orElse(null);
-        if (reward == null || !reward.enabled() || !state.available.contains(reward.id())) return false;
+        var reward = StreakRewards.byId(rewardId(state, slot)).orElse(null);
+        if (reward == null || !reward.enabled() || !available(state, reward, slot)) return false;
+        if (reward == StreakRewards.CARE_PACKAGE && !CarePackageService.available()) return false;
         if ((reward.presentation() == RewardPresentation.GUIDE) != (guideRequest > 0)) return false;
         RewardControlLock.acquire(player, reward.presentation().locksMovement);
         int ready = reward.presentation().ticks;
@@ -434,12 +485,18 @@ public final class StreakService {
         var reward = deployment.reward();
         int slot = deployment.slot();
         if (!deployment.match().equals(current.key()) || !canPilot(player, current) || !reward.enabled()
-                || !reward.id().toString().equals(state.slots.get(slot)) || !state.available.contains(reward.id())) {
+                || !available(state, reward, slot)) {
             stopDeployment(player, true);
             return;
         }
         if (reward.presentation() == RewardPresentation.GUIDE) {
             if (deployment.switchedItem()) stopDeployment(player, true);
+            return;
+        }
+        if (reward.presentation() == RewardPresentation.MARKER) {
+            Integer release = MARKER_THROWS.get(player.getUUID());
+            if (deployment.switchedItem() || now >= deployment.activateAt() + 240) stopDeployment(player, true);
+            else if (release != null && now >= release) activateDeployment(player, state, current, now, deployment);
             return;
         }
         if (now < deployment.activateAt()) return;
@@ -453,7 +510,8 @@ public final class StreakService {
         if (!guide) stopDeployment(player, true);
         if (reward.activation().activate(player, current, slot)) {
             if (guide) stopDeployment(player, true);
-            state.available.remove(reward.id());
+            if (slot == CarePackageService.BONUS_SLOT) state.bonus = null;
+            else state.available.remove(reward.id());
             Flight flight = FLIGHTS.get(player.getUUID());
             sendView(player, state, flight, now);
             if (flight != null) sendFlightFrame(flight, true);
@@ -463,19 +521,32 @@ public final class StreakService {
                     StreakNetwork.announce(listener, reward.id(), audience.team().equals(current.team()), player.getGameProfile().getName());
                 }
             }
-        } else player.displayClientMessage(Component.translatable(guide ? "message.cdp_killstreak.guide_invalid"
+        } else player.displayClientMessage(Component.translatable(reward == StreakRewards.CARE_PACKAGE
+                ? "message.cdp_killstreak.care_invalid" : guide ? "message.cdp_killstreak.guide_invalid"
                 : reward.presentation().locksMovement ? "message.cdp_killstreak.blocked" : "message.cdp_killstreak.uav_blocked"), true);
     }
 
     private static void stopDeployment(ServerPlayer player, boolean notify) {
         var deployment = DEPLOYMENTS.remove(player.getUUID());
         GUIDE_AIM.remove(player.getUUID());
+        MARKER_THROWS.remove(player.getUUID());
         if (deployment == null) return;
         RewardControlLock.release(deployment.owner());
         if (notify) StreakNetwork.sendCallIn(player, deployment.reward().id(), 0, deployment.guideRequest());
     }
 
     static void primary(ServerPlayer player, RemotePhase expected) {
+        if (expected == RemotePhase.MARKER) {
+            var deployment = activeMarker(player);
+            var current = match(player);
+            int now = player.server.getTickCount();
+            if (deployment != null && current != null && deployment.match().equals(current.key())
+                    && canPilot(player, current) && !deployment.switchedItem() && now >= deployment.activateAt()
+                    && MARKER_THROWS.putIfAbsent(player.getUUID(), now + 5) == null) {
+                StreakNetwork.careMotion(player);
+            }
+            return;
+        }
         if (expected == RemotePhase.GUIDE) {
             confirmGuide(player);
             return;
@@ -517,6 +588,16 @@ public final class StreakService {
                 ? deployment : null;
     }
 
+    private static Deployment activeMarker(ServerPlayer player) {
+        var deployment = DEPLOYMENTS.get(player.getUUID());
+        return deployment != null && deployment.owner() == player && deployment.reward() == StreakRewards.CARE_PACKAGE
+                ? deployment : null;
+    }
+
+    static void stowMarker(ServerPlayer player) {
+        if (activeMarker(player) != null && !MARKER_THROWS.containsKey(player.getUUID())) stopDeployment(player, true);
+    }
+
     static void stowGuide(ServerPlayer player) {
         if (activeGuide(player) != null) stopDeployment(player, true);
     }
@@ -533,8 +614,8 @@ public final class StreakService {
         int now = player.server.getTickCount();
         if (!GUIDE_AIM.contains(player.getUUID()) || state == null || current == null || !current.key().equals(deployment.match())
                 || !canPilot(player, current) || now < deployment.activateAt()
-                || !deployment.reward().enabled() || !state.available.contains(deployment.reward().id())
-                || !deployment.reward().id().toString().equals(BackpackRewards.slots(state.backpack).get(deployment.slot()))) return;
+                || !deployment.reward().enabled()
+                || !available(state, deployment.reward(), deployment.slot())) return;
         activateDeployment(player, state, current, now, deployment);
     }
 
@@ -788,20 +869,20 @@ public final class StreakService {
     }
 
     private static boolean validFlight(ServerPlayer player, Match match, Flight flight, int now) {
-        return flight.owner == player && flight.match.equals(match.key()) && now < flight.expires
+        return match.canUseRewards() && flight.owner == player && flight.match.equals(match.key()) && now < flight.expires
                 && flight.aircraft.isAlive() && flight.aircraft.level() == player.level() && activeMatch(player, match)
                 && (flight.survivedOwnBlast || normalPilot(player));
     }
 
-    private static boolean canPilot(ServerPlayer player, Match match) {
-        return activeMatch(player, match) && normalPilot(player);
+    static boolean canPilot(ServerPlayer player, Match match) {
+        return match.canUseRewards() && activeMatch(player, match) && normalPilot(player);
     }
 
     private static boolean normalPilot(ServerPlayer player) {
         return player.isAlive() && !player.isSpectator() && player.getCamera() == player;
     }
 
-    private static boolean activeMatch(ServerPlayer player, Match match) {
+    static boolean activeMatch(ServerPlayer player, Match match) {
         return match.room().canDealDamage()
                 && match.room().dimensionId().equals(player.level().dimension().location().toString());
     }
@@ -824,7 +905,7 @@ public final class StreakService {
     }
 
     private static boolean supported(String type) {
-        return "control".equals(type) || "hardpoint".equals(type)
+        return "control".equals(type) || "hardpoint".equals(type) || "infected".equals(type)
                 || BuiltInGameModes.isFrontline(type) || BuiltInGameModes.isTeamDeathMatch(type);
     }
 
@@ -844,6 +925,7 @@ public final class StreakService {
         stopDeployment(player, false);
         stopFlight(player);
         PLAYERS.remove(player.getUUID());
+        CarePackageService.clearClaim(player);
     }
 
     @SubscribeEvent
@@ -856,5 +938,7 @@ public final class StreakService {
         SupportService.clear();
         AircraftWeapons.clearGunshipRounds();
         GUIDE_AIM.clear();
+        MARKER_THROWS.clear();
+        CarePackageService.stop();
     }
 }

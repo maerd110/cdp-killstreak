@@ -27,7 +27,11 @@ final class StreakRewards {
             StreakService::launchGunship, RewardPresentation.GUNSHIP, KillstreakConfig.GUNSHIP_SETTINGS, KillstreakConfig.GUNSHIP_ENABLED::get);
     static final Reward ROVER = new Reward(KillstreakMod.id("rover"), KillstreakConfig.ROVER_KILLS::get,
             StreakService::launchRover, RewardPresentation.TABLET, KillstreakConfig.ROVER_SETTINGS, KillstreakConfig.ROVER_ENABLED::get);
-    static final List<Reward> ALL = List.of(BOMB_DRONE, UAV, COUNTER_UAV, MISSILE, ATTACK_DRONE, MORTAR, HELICOPTER, GUNSHIP, ROVER);
+    static final Reward CARE_PACKAGE = new Reward(KillstreakMod.id("care_package"), KillstreakConfig.CARE_PACKAGE_KILLS::get,
+            CarePackageService::throwMarker, RewardPresentation.MARKER, KillstreakConfig.CARE_PACKAGE_SETTINGS,
+            KillstreakConfig.CARE_PACKAGE_ENABLED::get);
+    static final List<Reward> ALL = List.of(BOMB_DRONE, UAV, COUNTER_UAV, MISSILE, ATTACK_DRONE, MORTAR, HELICOPTER,
+            GUNSHIP, ROVER, CARE_PACKAGE);
 
     private StreakRewards() {}
 

@@ -25,3 +25,5 @@ The mortar firing report, airburst, and two ground impacts use recordings suppli
 ## Model references
 
 The helicopter uses the user-supplied `Mi-24_Hind.bbmodel` mesh and its embedded camouflage and glazing textures. The gunship mesh uses [U.S. Air Force AC-130U photographs](https://www.af.mil/News/Photos/igphoto/2002602212/) as a reference for its airframe.
+
+The care package uses the supplied `CDP_Supply_Crate_A07.bbmodel` mesh and texture.

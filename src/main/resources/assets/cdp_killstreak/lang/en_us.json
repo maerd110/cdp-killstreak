@@ -148,5 +148,19 @@
   "hud.cdp_killstreak.tablet.rover_status": "GROUND LINK",
   "hud.cdp_killstreak.tablet.missile_status": "GUIDANCE LINK",
   "hud.cdp_killstreak.tablet.start": "Start",
-  "hud.cdp_killstreak.tablet.disconnect": "End Link"
+  "hud.cdp_killstreak.tablet.disconnect": "End Link",
+  "reward.cdp_killstreak.care_package": "Care Package",
+  "key.cdp_killstreak.care_claim": "Claim care package",
+  "key.cdp_killstreak.care_bonus": "Use air-dropped reward",
+  "key.cdp_killstreak.care_cancel": "Stow care package marker",
+  "hud.cdp_killstreak.care_throw": "[%1$s] Throw marker   [%2$s] Stow",
+  "hud.cdp_killstreak.care_hold": "Hold [%s] to claim the care package",
+  "hud.cdp_killstreak.infection_airdrop_countdown": "Next airdrop in %s s",
+  "message.cdp_killstreak.care_invalid": "No clear airdrop at the marker. Care Package retained.",
+  "message.cdp_killstreak.care_slot_full": "Use your current air-dropped reward first.",
+  "message.cdp_killstreak.care_claimed": "Care Package acquired · %s",
+  "message.cdp_killstreak.infection_airdrop": "Survivor airdrop inbound. Watch for the smoke.",
+  "entity.cdp_killstreak.care_marker": "Care package marker",
+  "entity.cdp_killstreak.care_carrier": "Mi-24 Cargo",
+  "entity.cdp_killstreak.care_crate": "Care Package"
 }

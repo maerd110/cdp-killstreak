@@ -28,6 +28,9 @@ public final class KillstreakMod {
     private static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, ID);
     private static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, ID);
     static final RegistryObject<Item> CONFIG_TOOL = ITEMS.register("config_tool", RewardConfigTool::new);
+    static final RegistryObject<EntityType<CarePackageEntity>> CARE_MARKER = careEntity("care_marker", .23f, .27f, 8);
+    static final RegistryObject<EntityType<CarePackageEntity>> CARE_CARRIER = careEntity("care_carrier", 3f, 2f, 12);
+    static final RegistryObject<EntityType<CarePackageEntity>> CARE_CRATE = careEntity("care_crate", 1.65f, 1.85f, 10);
     static final RegistryObject<EntityType<BombDrone>> DRONE = ENTITIES.register("bomb_drone", () ->
             EntityType.Builder.<BombDrone>of(BombDrone::new, MobCategory.MISC).sized(0.67f, 0.3f)
                     .noSave().clientTrackingRange(12).updateInterval(1).build(ID + ":bomb_drone"));
@@ -72,6 +75,11 @@ public final class KillstreakMod {
     }
 
     static ResourceLocation id(String path) { return new ResourceLocation(ID, path); }
+
+    private static RegistryObject<EntityType<CarePackageEntity>> careEntity(String name, float width, float height, int tracking) {
+        return ENTITIES.register(name, () -> EntityType.Builder.<CarePackageEntity>of(CarePackageEntity::new, MobCategory.MISC)
+                .sized(width, height).noSave().clientTrackingRange(tracking).updateInterval(1).build(ID + ":" + name));
+    }
 
     private static void attributes(EntityAttributeCreationEvent event) {
         event.put(DRONE.get(), BombDrone.attributes().build());

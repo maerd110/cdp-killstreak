@@ -16,27 +16,45 @@ final class HindModel {
     private static final RenderType CAMOUFLAGE = RenderType.entityCutoutNoCull(KillstreakMod.id("textures/entity/hind_camouflage.png"));
     private static final RenderType GLAZING = RenderType.entityCutoutNoCull(KillstreakMod.id("textures/entity/hind_glazing.png"));
     private static Mesh model;
+    private static Mesh cargo;
+    private static final RenderType CARGO_BODY =
+            RenderType.entityCutoutNoCull(KillstreakMod.id("textures/entity/mi24_cargo_body.png"));
+    private static final RenderType CARGO_GLASS =
+            RenderType.entityCutoutNoCull(KillstreakMod.id("textures/entity/mi24_cargo_glass.png"));
 
     private HindModel() {}
 
     static void reload(ResourceManager resources) {
-        var path = KillstreakMod.id("models/entity/mi24_hind.mesh.gz");
+        model = load(resources, "mi24_hind");
+        cargo = load(resources, "mi24_cargo");
+    }
+
+    private static Mesh load(ResourceManager resources, String name) {
+        var path = KillstreakMod.id("models/entity/" + name + ".mesh.gz");
         try (var raw = resources.open(path);
              var data = new DataInputStream(new BufferedInputStream(new GZIPInputStream(raw)))) {
             if (data.readInt() != 0x48494E44 || data.readUnsignedByte() != 1) throw new IOException("Unrecognized Hind mesh");
-            model = new Mesh(Part.read(data), Part.read(data), Part.read(data), Part.read(data));
+            return new Mesh(Part.read(data), Part.read(data), Part.read(data), Part.read(data));
         } catch (IOException error) {
             throw new IllegalStateException("Could not load " + path, error);
         }
     }
 
     static void draw(PoseStack pose, MultiBufferSource buffers, int light, float age) {
-        var mesh = model;
+        draw(model, CAMOUFLAGE, GLAZING, pose, buffers, light, age);
+    }
+
+    static void drawCargo(PoseStack pose, MultiBufferSource buffers, int light, float age) {
+        draw(cargo, CARGO_BODY, CARGO_GLASS, pose, buffers, light, age);
+    }
+
+    private static void draw(Mesh mesh, RenderType body, RenderType glass, PoseStack pose,
+                             MultiBufferSource buffers, int light, float age) {
         if (mesh == null) return;
-        mesh.body.draw(pose, buffers, CAMOUFLAGE, light);
-        mesh.glass.draw(pose, buffers, GLAZING, light);
-        mesh.mainRotor.rotate(pose, buffers, light, Axis.YP, age * 39);
-        mesh.tailRotor.rotate(pose, buffers, light, Axis.XP, age * 89.7f);
+        mesh.body.draw(pose, buffers, body, light);
+        mesh.glass.draw(pose, buffers, glass, light);
+        mesh.mainRotor.rotate(pose, buffers, body, light, Axis.YP, age * 39);
+        mesh.tailRotor.rotate(pose, buffers, body, light, Axis.XP, age * 89.7f);
     }
 
     private record Mesh(Part body, Part glass, Part mainRotor, Part tailRotor) {}
@@ -64,12 +82,12 @@ final class HindModel {
             }
         }
 
-        void rotate(PoseStack pose, MultiBufferSource buffers, int light, Axis axis, float angle) {
+        void rotate(PoseStack pose, MultiBufferSource buffers, RenderType material, int light, Axis axis, float angle) {
             pose.pushPose();
             pose.translate(x, y, z);
             pose.mulPose(axis.rotationDegrees(angle));
             pose.translate(-x, -y, -z);
-            draw(pose, buffers, CAMOUFLAGE, light);
+            draw(pose, buffers, material, light);
             pose.popPose();
         }
     }

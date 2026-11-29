@@ -36,6 +36,18 @@ public final class ClientRewardInput {
         }
         @Override public boolean conflicts(IKeyConflictContext other) { return other == this; }
     };
+    private static final IKeyConflictContext CARE_ACTIVE = new IKeyConflictContext() {
+        @Override public boolean isActive() {
+            return !locked && Minecraft.getInstance().screen == null && CarePackageClient.inReach() && !StreakClient.hasBonus();
+        }
+        @Override public boolean conflicts(IKeyConflictContext other) { return other == this; }
+    };
+    private static final IKeyConflictContext CARE_DELIVERED = new IKeyConflictContext() {
+        @Override public boolean isActive() {
+            return !locked && Minecraft.getInstance().screen == null && StreakClient.hasBonus();
+        }
+        @Override public boolean conflicts(IKeyConflictContext other) { return other == this; }
+    };
     static final List<KeyMapping> SLOTS = List.of(slot(1, GLFW.GLFW_KEY_3), slot(2, GLFW.GLFW_KEY_4), slot(3, GLFW.GLFW_KEY_5));
     static final KeyMapping PRIMARY = new KeyMapping("key.cdp_killstreak.primary", REMOTE, KeyModifier.NONE,
             InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_LEFT, "key.categories.cdp_killstreak");
@@ -45,6 +57,12 @@ public final class ClientRewardInput {
             InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_RIGHT, "key.categories.cdp_killstreak");
     static final KeyMapping ROVER_RESUME = new KeyMapping("key.cdp_killstreak.rover_resume", ROVER_AUTO, KeyModifier.NONE,
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.cdp_killstreak");
+    static final KeyMapping CARE_CLAIM = new KeyMapping("key.cdp_killstreak.care_claim", CARE_ACTIVE, KeyModifier.NONE,
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F, "key.categories.cdp_killstreak");
+    static final KeyMapping CARE_BONUS = new KeyMapping("key.cdp_killstreak.care_bonus", CARE_DELIVERED, KeyModifier.NONE,
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_6, "key.categories.cdp_killstreak");
+    static final KeyMapping CARE_CANCEL = new KeyMapping("key.cdp_killstreak.care_cancel", REMOTE, KeyModifier.NONE,
+            InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_RIGHT, "key.categories.cdp_killstreak");
 
     private ClientRewardInput() {}
 
@@ -116,10 +134,13 @@ public final class ClientRewardInput {
         }
         if (event.getAction() != GLFW.GLFW_PRESS) return;
         if (!locked) {
-            if (resumeRover(key) || handleSlot(key)) event.setCanceled(true);
+            if (CARE_CLAIM.isActiveAndMatches(key) || handleBonus(key) || resumeRover(key) || handleSlot(key)) event.setCanceled(true);
             return;
         }
-        if ((StreakClient.remotePhase() == RemotePhase.GUNSHIP || StreakClient.remotePhase().groundControl()) && CANNON.isActiveAndMatches(key)) {
+        if (RewardCallInClient.marker() && CARE_CANCEL.isActiveAndMatches(key)) {
+            StreakNetwork.stowMarker();
+            event.setCanceled(true);
+        } else if ((StreakClient.remotePhase() == RemotePhase.GUNSHIP || StreakClient.remotePhase().groundControl()) && CANNON.isActiveAndMatches(key)) {
             StreakNetwork.cycleCannon();
             event.setCanceled(true);
         } else if (PRIMARY.isActiveAndMatches(key)) {
@@ -140,12 +161,17 @@ public final class ClientRewardInput {
             return;
         }
         if (event.getAction() != GLFW.GLFW_PRESS) return;
+        if (CARE_CLAIM.isActiveAndMatches(key)) {
+            if (client.options.keySwapOffhand.getKey().equals(key)) clearClicks(client.options.keySwapOffhand);
+            return;
+        }
         if (locked) {
-            if ((StreakClient.remotePhase() == RemotePhase.GUNSHIP || StreakClient.remotePhase().groundControl()) && CANNON.isActiveAndMatches(key)) StreakNetwork.cycleCannon();
+            if (RewardCallInClient.marker() && CARE_CANCEL.isActiveAndMatches(key)) StreakNetwork.stowMarker();
+            else if ((StreakClient.remotePhase() == RemotePhase.GUNSHIP || StreakClient.remotePhase().groundControl()) && CANNON.isActiveAndMatches(key)) StreakNetwork.cycleCannon();
             else if (PRIMARY.isActiveAndMatches(key) && (!RewardCallInClient.guiding() || RewardCallInClient.aiming())) {
                 StreakNetwork.primary();
             }
-        } else if (resumeRover(key) || handleSlot(key)) {
+        } else if (handleBonus(key) || resumeRover(key) || handleSlot(key)) {
             // The raw key event runs after vanilla queues the hotbar click.
             for (KeyMapping hotbar : client.options.keyHotbarSlots) if (hotbar.getKey().equals(key)) clearClicks(hotbar);
         }
@@ -163,6 +189,10 @@ public final class ClientRewardInput {
         if (!ROVER_RESUME.isActiveAndMatches(key)) return false;
         StreakClient.resumeRover();
         return true;
+    }
+
+    private static boolean handleBonus(InputConstants.Key key) {
+        return CARE_BONUS.isActiveAndMatches(key) && StreakClient.handleBonus();
     }
 
     private static boolean handleSlot(InputConstants.Key key) {
@@ -203,6 +233,9 @@ public final class ClientRewardInput {
             event.register(CANNON);
             event.register(GUIDE_AIM);
             event.register(ROVER_RESUME);
+            event.register(CARE_CLAIM);
+            event.register(CARE_BONUS);
+            event.register(CARE_CANCEL);
         }
     }
 }

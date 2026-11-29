@@ -21,6 +21,7 @@ final class EquipmentModel {
     };
     private static Part[] gunship, tablet, rover;
     private static Part guide;
+    private static Part[] carePackage;
 
     private EquipmentModel() {}
 
@@ -29,6 +30,24 @@ final class EquipmentModel {
         tablet = load(resources, "r12_tablet", 2);
         rover = load(resources, "wheelson", 9);
         guide = load(resources, "mortar_guide", 1)[0];
+        carePackage = load(resources, "care_package", 3);
+    }
+
+    static void drawCarePackage(RewardMeshes mesh, float open) {
+        if (carePackage == null) return;
+        carePackage[0].draw(mesh);
+        var pose = mesh.pose();
+        pose.pushPose();
+        pose.translate(0, -open * .15f, 0);
+        carePackage[2].draw(mesh);
+        pose.popPose();
+        var lid = carePackage[1];
+        pose.pushPose();
+        pose.translate(lid.x, lid.y, lid.z);
+        pose.mulPose(Axis.XP.rotationDegrees(open * 71));
+        pose.translate(-lid.x, -lid.y, -lid.z);
+        lid.draw(mesh);
+        pose.popPose();
     }
 
     private static Part[] load(ResourceManager resources, String name, int partCount) {

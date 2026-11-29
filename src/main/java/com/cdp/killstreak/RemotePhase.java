@@ -3,7 +3,7 @@ package com.cdp.killstreak;
 import net.minecraft.network.FriendlyByteBuf;
 
 enum RemotePhase {
-    NONE, DRONE, ARMED, DIVING, BOOSTED, ATTACK_DRONE, GUIDE, GUNSHIP, ROVER, ROVER_AUTO;
+    NONE, DRONE, ARMED, DIVING, BOOSTED, ATTACK_DRONE, GUIDE, GUNSHIP, ROVER, ROVER_AUTO, MARKER;
 
     boolean drone() { return this == DRONE || this == ATTACK_DRONE; }
     boolean groundControl() { return this == ROVER; }
