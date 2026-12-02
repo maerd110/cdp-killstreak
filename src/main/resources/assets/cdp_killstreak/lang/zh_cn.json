@@ -47,7 +47,6 @@
   "entity.cdp_killstreak.uav": "低空 UAV",
   "hud.cdp_killstreak.radar": "雷达",
   "reward.cdp_killstreak.counter_uav": "反制 UAV",
-  "hud.cdp_killstreak.radar_jammed": "信号干扰",
   "reward.cdp_killstreak.air_to_ground_missile": "空对地导弹",
   "entity.cdp_killstreak.air_to_ground_missile": "空对地导弹",
   "hud.cdp_killstreak.missile.link": "建立导弹链路",

@@ -1,5 +1,6 @@
 package com.cdp.killstreak;
 
+import com.cdp.codpattern.client.gui.minimap.MinimapClient;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -37,6 +38,8 @@ final class RewardNotices {
         QUEUE.removeIf(notice -> now - notice.time() >= LIFE);
         if (QUEUE.isEmpty()) return;
         int x = 6, y = Math.round(height * .322f);
+        var minimap = MinimapClient.visibleBounds(height);
+        if (minimap.isPresent()) y = Math.max(y, minimap.get().bottom() + 4 + STEP);
         int cardWidth = Math.min(134, width / 3);
         if (cardWidth < 56) return;
         float t = Mth.clamp((now - arrival) / (float) SHIFT, 0, 1);

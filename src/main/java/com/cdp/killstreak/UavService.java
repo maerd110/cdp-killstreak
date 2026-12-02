@@ -23,6 +23,7 @@ import java.util.function.IntSupplier;
 
 final class UavService {
     private static final int UPDATE_INTERVAL = 5;
+    private static final int JAMMED_UPDATE_INTERVAL = 20;
     private static final int ORBIT_TICKS = 360;
     private static final Map<Flight, Patrol> PATROLS = new HashMap<>();
     private static final Map<StreakService.MatchKey, Layout> LAYOUTS = new HashMap<>();
@@ -195,7 +196,8 @@ final class UavService {
             patrol.scanned = now;
             patrol.nextScan = now + patrol.sweep;
         }
-        boolean publish = !jammed && (scan || now % UPDATE_INTERVAL == 0);
+        // A room snapshot may arrive after the first interference packet on the client.
+        boolean publish = jammed ? now % JAMMED_UPDATE_INTERVAL == 0 : scan || now % UPDATE_INTERVAL == 0;
         var state = new RadarState(team, jammed ? null : patrol, jammed);
         var tracked = jammed ? null : SupportService.tracked(team.match(), team.name(), bounds);
         for (ServerPlayer recipient : members) {

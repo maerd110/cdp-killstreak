@@ -47,7 +47,6 @@
   "entity.cdp_killstreak.uav": "Low-altitude UAV",
   "hud.cdp_killstreak.radar": "Radar",
   "reward.cdp_killstreak.counter_uav": "Counter UAV",
-  "hud.cdp_killstreak.radar_jammed": "JAMMED",
   "reward.cdp_killstreak.air_to_ground_missile": "Air-to-ground missile",
   "entity.cdp_killstreak.air_to_ground_missile": "Air-to-ground missile",
   "hud.cdp_killstreak.missile.link": "Linking missile",

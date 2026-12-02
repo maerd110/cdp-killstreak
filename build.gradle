@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.cdp.killstreak'
-version = '1.12.6'
+version = '1.13.0'
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 minecraft {
@@ -21,18 +21,35 @@ minecraft {
     }
 }
 
+def coreJar = file(findProperty('codpatternJar') ?: "../../codPattern/build/libs/codpattern-${codpattern_version}.jar")
+
 repositories {
+    if (coreJar.isFile()) {
+        ivy {
+            url = coreJar.parentFile.toURI()
+            patternLayout { artifact coreJar.name }
+            metadataSources { artifact() }
+            content { includeVersion 'local.codpattern', 'codpattern', codpattern_version }
+        }
+    }
     maven { url = 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
     maven { url = 'https://www.cursemaven.com'; content { includeGroup 'curse.maven' } }
 }
 
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.4.0'
-    implementation fg.deobf("maven.modrinth:cod-pattern:${codpattern_version}")
+    implementation fg.deobf(coreJar.isFile() ? "local.codpattern:codpattern:${codpattern_version}"
+            : "maven.modrinth:cod-pattern:${codpattern_version}")
     implementation fg.deobf('curse.maven:timeless-and-classics-zero-1028108:6654541-sources-6654543')
 }
 
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.named('processResources', ProcessResources) {
+    inputs.property('codpattern_version', codpattern_version)
+    filesMatching('META-INF/mods.toml') {
+        filter { line -> line.replace('@codpattern_version@', codpattern_version) }
+    }
+}
 tasks.named('jar', Jar).configure {
     manifest { attributes('Implementation-Version': project.version, 'MixinConfigs': 'cdp-killstreak.mixins.json') }
     from('LICENSE.txt', 'ASSET-CREDITS.md')

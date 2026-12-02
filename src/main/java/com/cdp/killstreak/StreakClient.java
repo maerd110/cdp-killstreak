@@ -17,6 +17,7 @@ import net.minecraftforge.client.gui.overlay.ForgeGui;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 
 import java.util.Comparator;
 import java.util.List;
@@ -98,7 +99,6 @@ public final class StreakClient {
         RewardCallInClient.tick(client);
         ClientRewardInput.updateGuideAim(client);
         FlightAudio.tick(client);
-        UavRadarClient.tick(client);
         CarePackageClient.tick(client);
     }
 
@@ -108,7 +108,6 @@ public final class StreakClient {
         RewardCallInClient.receive(null, 0);
         BackpackRewardsScreen.receiveTiers(List.of());
         UavRadarClient.receive(UavRadarPacket.CLEAR);
-        RewardNotices.clear();
         CarePackageClient.clear();
         FlightAudio.close(Minecraft.getInstance());
     }
@@ -136,13 +135,12 @@ public final class StreakClient {
         }
         if (RewardCallInClient.guiding()) RewardCallInClient.drawGuideHud(graphics, width, height);
         CarePackageClient.draw(graphics, width, height);
-        int radarBottom = CarePackageClient.drawDropCountdown(graphics, width, UavRadarClient.bottom(height),
-                state.infectionDropSeconds());
+        int countdownBottom = CarePackageClient.drawDropCountdown(graphics, width, state.infectionDropSeconds());
         int count = orderedRewards.size();
         int visible = count + (bonus == null ? 0 : 1);
         if (visible == 0) return;
         int bottom = height * 5 / 6;
-        int tile = Math.min(TILE, (bottom - radarBottom - 6 - GAP * (visible - 1)) / visible);
+        int tile = Math.min(TILE, (bottom - countdownBottom - 6 - GAP * (visible - 1)) / visible);
         if (tile < 8) return;
         int barX = width - BAR_WIDTH - 7;
         int left = barX - GAP - tile;
@@ -213,6 +211,10 @@ public final class StreakClient {
 
     @Mod.EventBusSubscriber(modid = KillstreakMod.ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
     public static final class Registration {
+        @SubscribeEvent public static void setup(FMLClientSetupEvent event) {
+            event.enqueueWork(UavRadarClient::register);
+        }
+
         @SubscribeEvent public static void registerReloadListeners(RegisterClientReloadListenersEvent event) {
             event.registerReloadListener((ResourceManagerReloadListener) HindModel::reload);
             event.registerReloadListener((ResourceManagerReloadListener) EquipmentModel::reload);
@@ -220,7 +222,6 @@ public final class StreakClient {
 
         @SubscribeEvent public static void registerOverlay(RegisterGuiOverlaysEvent event) {
             event.registerAboveAll("streak_rewards", StreakClient::draw);
-            event.registerAboveAll("uav_radar", UavRadarClient::draw);
         }
         @SubscribeEvent public static void registerRenderer(EntityRenderersEvent.RegisterRenderers event) {
             event.registerEntityRenderer(KillstreakMod.DRONE.get(), BombDroneRenderer::new);

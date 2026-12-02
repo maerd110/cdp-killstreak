@@ -62,13 +62,13 @@ final class CarePackageClient {
         syncedAt = Util.getMillis();
     }
 
-    static int drawDropCountdown(GuiGraphics graphics, int width, int radarBottom, int seconds) {
-        if (seconds <= 0) return radarBottom;
+    static int drawDropCountdown(GuiGraphics graphics, int width, int seconds) {
+        if (seconds <= 0) return 0;
         var font = Minecraft.getInstance().font;
         var label = Component.translatable("hud.cdp_killstreak.infection_airdrop_countdown", seconds);
         int right = width - 8;
         int left = right - font.width(label) - 10;
-        int top = Math.max(8, radarBottom + 4);
+        int top = 8;
         graphics.fill(left, top, right, top + 15, 0xB2243034);
         graphics.drawString(font, label, left + 5, top + 4, 0xFFF1E8CE, true);
         return top + 15;
