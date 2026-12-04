@@ -1,6 +1,6 @@
 # cdp-Killstreak
 
-适用于 Minecraft 1.20.1、Forge 47.4.0 及以上和 codPattern 0.9.10b 及以上。把同一版本的附属 JAR 装到客户端与服务端。支持 codPattern 的前线模式、团队死斗，以及另行安装的 `cdp-control` 和 `codpattern-hardpoint`。
+适用于 Minecraft 1.20.1、Forge 47.4.0 及以上和 codPattern 0.9.19b。把同一版本的附属 JAR 装到客户端与服务端。支持 codPattern 的前线模式、团队死斗，以及另行安装的 `cdp-control` 和 `codpattern-hardpoint`。
 
 ## 自爆小飞机
 
@@ -64,4 +64,4 @@
 
 `StreakRewards` 注册奖励 ID、门槛、可配置字段和生效逻辑。奖励的 128×128 HUD 图标位于 `assets/<命名空间>/textures/gui/reward/<奖励 ID>.png`。按 [素材授权与署名](ASSET-CREDITS.md) 查看图标、录音和模型参考。遥控奖励可使用 `RewardControlLock`，由同一套输入处理保护角色的武器和交互。在 Java 17 下运行 `gradlew.bat build`，产物位于 `build/libs/`。
 
-与主模组一起开发时先构建 codPattern。附属默认使用 `../../codPattern/build/libs/codpattern-0.9.10b.jar`，也可用 `-PcodpatternJar=<主模组 JAR 路径>` 指定本地构建产物。
+与主模组一起开发时先构建 codPattern。附属默认使用 `../codPattern-main/build/distributions/codpattern-main-0.9.19b/codpattern-0.9.19b.jar`，也可用 `-PcodpatternJar=<主模组 JAR 路径>` 指定本地构建产物。

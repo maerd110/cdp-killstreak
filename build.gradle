@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.cdp.killstreak'
-version = '1.13.0'
+version = '1.13.1'
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 minecraft {
@@ -21,7 +21,7 @@ minecraft {
     }
 }
 
-def coreJar = file(findProperty('codpatternJar') ?: "../../codPattern/build/libs/codpattern-${codpattern_version}.jar")
+def coreJar = file(findProperty('codpatternJar') ?: "../codPattern-main/build/distributions/codpattern-main-0.9.19b/codpattern-0.9.19b.jar")
 
 repositories {
     if (coreJar.isFile()) {
