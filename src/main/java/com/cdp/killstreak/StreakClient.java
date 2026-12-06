@@ -80,13 +80,13 @@ public final class StreakClient {
     static boolean handleBonus() { return bonus != null && useReward(bonus); }
 
     private static boolean useReward(StreakNetwork.RewardView reward) {
-        if (reward.available() || roverAutonomous() && reward.slot() == state.activeSlot()) {
-            if (reward.id().equals(StreakRewards.MORTAR.id())) {
-                int request = RewardCallInClient.requestGuide();
-                if (request != 0) StreakNetwork.use(reward.slot(), request);
-            } else {
-                StreakNetwork.use(reward.slot());
-            }
+        if (!reward.available() && !(roverAutonomous() && reward.slot() == state.activeSlot())) return false;
+        if (reward.id().equals(StreakRewards.MORTAR.id())) {
+            int request = RewardCallInClient.requestGuide();
+            if (request == 0) return false;
+            StreakNetwork.use(reward.slot(), request);
+        } else {
+            StreakNetwork.use(reward.slot());
         }
         return true;
     }

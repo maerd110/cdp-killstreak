@@ -19,17 +19,17 @@ final class RoverAutopilot {
 
     record Drive(StreakNetwork.PilotInput input, ServerPlayer target) {}
 
-    Drive drive(BombDrone rover, ServerPlayer owner, StreakService.Match match, AABB bounds, int range, int now) {
-        var level = owner.serverLevel();
+    Drive drive(BombDrone rover, StreakService.Match match, AABB bounds, Vec3 origin, int range, int now) {
+        var level = (ServerLevel) rover.level();
         Vec3 feet = rover.position();
         Vec3 gun = RoverMotion.gunPosition(feet, rover.getYRot(), rover.turretYaw());
         var previousTarget = target;
-        if (!eligible(target, match, bounds, rover, owner, range)) {
+        if (!eligible(target, match, bounds, rover, origin, range)) {
             if (target != null) nextPlan = 0;
             target = null;
         }
         if (now >= nextPlan) {
-            selectRoute(rover, owner, match, bounds, range, level);
+            selectRoute(rover, match, bounds, origin, range, level);
             nextPlan = now + (target == null ? 14 : 8);
         }
         if (target != previousTarget) shotOffset = null;
@@ -65,9 +65,9 @@ final class RoverAutopilot {
 
     void shotFired() { shotOffset = null; }
 
-    private void selectRoute(BombDrone rover, ServerPlayer owner, StreakService.Match match, AABB bounds,
+    private void selectRoute(BombDrone rover, StreakService.Match match, AABB bounds, Vec3 origin,
                              int range, ServerLevel level) {
-        target = level.players().stream().filter(player -> eligible(player, match, bounds, rover, owner, range))
+        target = level.players().stream().filter(player -> eligible(player, match, bounds, rover, origin, range))
                 .min(java.util.Comparator.comparingDouble(player -> player.distanceToSqr(rover))).orElse(null);
         if (target != null) {
             var candidate = rover.getNavigation().createPath(target.blockPosition(), 1);
@@ -85,7 +85,7 @@ final class RoverAutopilot {
                 var angle = level.random.nextDouble() * Math.PI * 2;
                 var goal = from.add(Math.cos(angle) * 11, 0, Math.sin(angle) * 11);
                 if (!bounds.contains(goal) || !level.hasChunkAt(BlockPos.containing(goal))
-                        || goal.distanceToSqr(owner.position()) > range * range) continue;
+                        || goal.distanceToSqr(origin) > range * range) continue;
                 var candidate = rover.getNavigation().createPath(BlockPos.containing(goal), 1);
                 if (candidate != null && candidate.getNodeCount() > 1) {
                     route = candidate;
@@ -106,9 +106,9 @@ final class RoverAutopilot {
     }
 
     private static boolean eligible(ServerPlayer candidate, StreakService.Match match, AABB bounds,
-                                    BombDrone rover, ServerPlayer owner, int range) {
+                                    BombDrone rover, Vec3 origin, int range) {
         return SupportService.enemy(candidate, match, bounds) && candidate.level() == rover.level()
                 && candidate.distanceToSqr(rover) <= SEARCH_RANGE * SEARCH_RANGE
-                && candidate.distanceToSqr(owner) <= range * range;
+                && candidate.distanceToSqr(origin) <= range * range;
     }
 }

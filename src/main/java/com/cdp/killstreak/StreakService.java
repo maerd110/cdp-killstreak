@@ -99,8 +99,9 @@ public final class StreakService {
     }
 
     private static final class Flight {
-        final ServerPlayer owner;
+        ServerPlayer owner;
         final MatchKey match;
+        final String team;
         final Mob aircraft;
         final int slot;
         final AABB bounds;
@@ -121,11 +122,14 @@ public final class StreakService {
         int cannon;
         int switchReady;
         RoverAutopilot autopilot;
-        boolean survivedOwnBlast;
+        boolean pilotDown;
+        Vec3 controlOrigin;
 
-        Flight(ServerPlayer owner, MatchKey match, Mob aircraft, int slot, AABB bounds, int now) {
+        Flight(ServerPlayer owner, Match match, Mob aircraft, int slot, AABB bounds, int now) {
             this.owner = owner;
-            this.match = match;
+            this.match = match.key();
+            this.team = match.team();
+            this.controlOrigin = owner.position();
             this.aircraft = aircraft;
             this.slot = slot;
             this.bounds = bounds;
@@ -150,8 +154,7 @@ public final class StreakService {
         }
     }
 
-    private record Elimination(LivingDeathEvent event, ServerPlayer victim, ServerPlayer killer, MatchKey match,
-                               Flight keepFlight) {}
+    private record Elimination(LivingDeathEvent event, ServerPlayer victim, ServerPlayer killer, MatchKey match) {}
 
     private record OwnBlast(ServerPlayer target, DamageSource source) {}
 
@@ -178,11 +181,10 @@ public final class StreakService {
         OwnBlast blast = OWN_BLAST.get();
         boolean self = blast != null && blast.target() == victim && blast.source() == event.getSource();
         boolean reward = self || rewardDamage(event.getSource().getDirectEntity());
-        Flight keepFlight = self ? FLIGHTS.get(victim.getUUID()) : null;
         if (reward || killer == null || killer.isSpectator()
                 || !opponents(victimMatch, match(killer))) killer = null;
         // These modes accept an elimination by canceling vanilla death and moving the victim to spectator.
-        ELIMINATIONS.add(new Elimination(event, victim, killer, victimMatch.key(), keepFlight));
+        ELIMINATIONS.add(new Elimination(event, victim, killer, victimMatch.key()));
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
@@ -219,14 +221,16 @@ public final class StreakService {
     }
 
     private static void acceptElimination(Elimination elimination) {
-        if (!elimination.event().isCanceled() || !elimination.victim().isSpectator()) return;
         ServerPlayer victim = elimination.victim();
+        if (elimination.event().isCanceled() ? !victim.isSpectator() : victim.isAlive()) return;
         PlayerState victimState = PLAYERS.get(victim.getUUID());
         if (victimState != null && victimState.match.equals(elimination.match())) victimState.resetLife();
         stopDeployment(victim, true);
         Flight flight = FLIGHTS.get(victim.getUUID());
-        if (flight != null && flight == elimination.keepFlight()) flight.survivedOwnBlast = true;
-        else stopFlight(victim);
+        if (flight != null && flight.match.equals(elimination.match())) {
+            flight.pilotDown = true;
+            if (flight.phase.groundControl()) startRoverAutopilot(flight);
+        }
         ServerPlayer killer = elimination.killer();
         if (killer == null) return;
         Match current = match(killer);
@@ -325,20 +329,33 @@ public final class StreakService {
         refreshSlots(state);
         finishDeployment(player, state, current, now);
         Flight flight = FLIGHTS.get(player.getUUID());
+        boolean changedOwner = flight != null && flight.owner != player;
+        if (changedOwner) {
+            RewardControlLock.release(flight.owner);
+            flight.owner = player;
+            if (flight.phase != RemotePhase.ROVER_AUTO) RewardControlLock.acquire(player, true);
+            state.lastView = null;
+        }
         if (flight != null && !advanceFlight(player, current, flight, now)) {
             stopFlight(player);
             flight = null;
         }
         sendView(player, state, flight, now);
+        if (changedOwner && flight != null && flight.phase != RemotePhase.ROVER_AUTO) sendFlightFrame(flight, true);
     }
 
     private static boolean advanceFlight(ServerPlayer player, Match current, Flight flight, int now) {
         if (!validFlight(player, current, flight, now)) return false;
-        if (flight.survivedOwnBlast && normalPilot(player)) flight.survivedOwnBlast = false;
+        if (normalPilot(player) && !(flight.pilotDown && flight.phase == RemotePhase.ROVER_AUTO)) {
+            flight.pilotDown = false;
+            if (flight.aircraft.distanceToSqr(player) <= flight.range * flight.range) {
+                flight.controlOrigin = player.position();
+            }
+        }
         var input = now - flight.inputTick <= 4 ? flight.input : flight.input.stationary();
         if (flight.aircraft instanceof BombDrone drone) {
             if (flight.phase == RemotePhase.ROVER_AUTO) {
-                var drive = flight.autopilot.drive(drone, player, current, flight.bounds, flight.range, now);
+                var drive = flight.autopilot.drive(drone, current, flight.bounds, flight.controlOrigin, flight.range, now);
                 moveDrone(flight, drone, current, drive.input(), now);
                 if (flight.autopilot.aim(drone, drive) && fireDrone(current, flight, drive.input(), now)) {
                     flight.autopilot.shotFired();
@@ -374,7 +391,7 @@ public final class StreakService {
 
     private static void moveDrone(Flight flight, BombDrone drone, Match match, StreakNetwork.PilotInput input, int now) {
         float before = drone.getYRot();
-        drone.pilot(input, flight.bounds, flight.owner.position(), flight.range);
+        drone.pilot(input, flight.bounds, flight.controlOrigin, flight.range);
         if (now % 5 == 0) {
             float activity = (float) drone.pilotVelocity().length();
             if (drone.rover()) activity = Math.max(activity, Math.abs(Mth.wrapDegrees(drone.getYRot() - before)) * .009f);
@@ -427,7 +444,7 @@ public final class StreakService {
 
     private static void sendFlightFrame(Flight flight, boolean initial) {
         StreakNetwork.sendFlight(flight.owner, new StreakNetwork.FlightFrame(flight.aircraft.getId(), flight.input.sequence(),
-                flight.aircraft.position(), initial ? flight.bounds : null, flight.range, flight.speed,
+                flight.aircraft.position(), flight.controlOrigin, initial ? flight.bounds : null, flight.range, flight.speed,
                 flight.aircraft instanceof BombDrone drone ? drone.pilotVelocity() : flight.cruiseVelocity, flight.aircraft.getYRot()));
     }
 
@@ -447,16 +464,20 @@ public final class StreakService {
         if (flight != null) {
             if (guideRequest == 0 && state != null && flight.phase == RemotePhase.ROVER_AUTO && slot == flight.slot
                     && now >= flight.switchReady && validFlight(player, current, flight, now)) {
-                if (flight.aircraft.distanceToSqr(player) > flight.range * flight.range) {
+                boolean inRange = flight.aircraft.distanceToSqr(player) <= flight.range * flight.range;
+                if (!inRange && !flight.pilotDown) {
                     player.displayClientMessage(Component.translatable("message.cdp_killstreak.rover_range"), true);
                     return false;
                 }
                 flight.phase = RemotePhase.ROVER;
                 flight.cannon = 0;
                 flight.autopilot = null;
+                flight.pilotDown = false;
+                if (inRange) flight.controlOrigin = player.position();
                 flight.switchReady = now + 7;
                 var rover = (BombDrone) flight.aircraft;
                 flight.input = new StreakNetwork.PilotInput(0, 0, rover.turretYaw(), rover.turretPitch());
+                flight.inputTick = now;
                 flight.inputTick = now;
                 RewardControlLock.acquire(player, true);
                 sendView(player, state, flight, now);
@@ -630,17 +651,20 @@ public final class StreakService {
         int now = player.server.getTickCount();
         if (flight == null || current == null || !validFlight(player, current, flight, now) || now < flight.switchReady) return;
         if (flight.phase.groundControl()) {
-            flight.phase = RemotePhase.ROVER_AUTO;
-            flight.cannon = 1;
-            flight.autopilot = new RoverAutopilot();
-            RewardControlLock.release(player);
-        }
-        else if (flight.phase == RemotePhase.GUNSHIP && now >= flight.orbit.start() + GUNSHIP_INTRO_TICKS) {
+            startRoverAutopilot(flight);
+        } else if (flight.phase == RemotePhase.GUNSHIP && now >= flight.orbit.start() + GUNSHIP_INTRO_TICKS) {
             flight.cannon = (flight.cannon + 1) % flight.cannonAmmo.length;
         } else return;
         flight.switchReady = now + 7;
         var state = PLAYERS.get(player.getUUID());
         if (state != null) sendView(player, state, flight, now);
+    }
+
+    private static void startRoverAutopilot(Flight flight) {
+        flight.phase = RemotePhase.ROVER_AUTO;
+        flight.cannon = 1;
+        flight.autopilot = new RoverAutopilot();
+        RewardControlLock.release(flight.owner);
     }
 
     private static void fireGunship(Match current, Flight flight, StreakNetwork.PilotInput input, int now) {
@@ -659,10 +683,12 @@ public final class StreakService {
 
     static void input(ServerPlayer player, StreakNetwork.PilotInput input) {
         Flight flight = FLIGHTS.get(player.getUUID());
-        if (flight == null || flight.owner != player || flight.phase == RemotePhase.ROVER_AUTO
-                || input.sequence() <= flight.input.sequence()) return;
+        if (flight == null || flight.phase == RemotePhase.ROVER_AUTO || input.sequence() <= flight.input.sequence()) return;
+        Match current = match(player);
+        int now = player.server.getTickCount();
+        if (current == null || !validFlight(player, current, flight, now)) return;
         flight.input = input;
-        flight.inputTick = player.server.getTickCount();
+        flight.inputTick = now;
     }
 
     private static boolean fireDrone(Match current, Flight flight, StreakNetwork.PilotInput input, int now) {
@@ -731,7 +757,7 @@ public final class StreakService {
             if (!level.noCollision(rover, rover.getBoundingBox()) || !level.addFreshEntity(rover)) continue;
             setAircraftHealth(rover, KillstreakConfig.ROVER_HEALTH.get());
             RewardControlLock.acquire(player, true);
-            FLIGHTS.put(player.getUUID(), new Flight(player, match.key(), rover, slot, area, player.server.getTickCount()));
+            FLIGHTS.put(player.getUUID(), new Flight(player, match, rover, slot, area, player.server.getTickCount()));
             return true;
         }
         return false;
@@ -756,7 +782,7 @@ public final class StreakService {
         double ceiling = player.getY() + (attack ? KillstreakConfig.ATTACK_HEIGHT : KillstreakConfig.DRONE_HEIGHT).get();
         bounds = new AABB(bounds.minX, bounds.minY, bounds.minZ, bounds.maxX, Math.min(bounds.maxY, ceiling), bounds.maxZ);
         RewardControlLock.acquire(player, true);
-        FLIGHTS.put(player.getUUID(), new Flight(player, match.key(), drone, slot, bounds, player.server.getTickCount()));
+        FLIGHTS.put(player.getUUID(), new Flight(player, match, drone, slot, bounds, player.server.getTickCount()));
         return true;
     }
 
@@ -779,7 +805,7 @@ public final class StreakService {
         missile.moveTo(center.x, altitude, center.z, player.getYRot(), MissileMotion.START_PITCH);
         if (!level.noCollision(missile, missile.getBoundingBox()) || !level.addFreshEntity(missile)) return false;
         RewardControlLock.acquire(player, true);
-        FLIGHTS.put(player.getUUID(), new Flight(player, match.key(), missile, slot, area.inflate(24, 0, 24), player.server.getTickCount()));
+        FLIGHTS.put(player.getUUID(), new Flight(player, match, missile, slot, area.inflate(24, 0, 24), player.server.getTickCount()));
         return true;
     }
 
@@ -791,7 +817,7 @@ public final class StreakService {
         if (!SupportService.spawn(player.serverLevel(), craft, orbit.position(orbit.start()))) return false;
         craft.health(KillstreakConfig.GUNSHIP_HEALTH.get());
         var bounds = match.room().mapArea().getBlockInclusiveAABB();
-        var flight = new Flight(player, match.key(), craft, slot, bounds, player.server.getTickCount());
+        var flight = new Flight(player, match, craft, slot, bounds, player.server.getTickCount());
         flight.orbit = orbit;
         RewardControlLock.acquire(player, true);
         FLIGHTS.put(player.getUUID(), flight);
@@ -869,9 +895,10 @@ public final class StreakService {
     }
 
     private static boolean validFlight(ServerPlayer player, Match match, Flight flight, int now) {
-        return match.canUseRewards() && flight.owner == player && flight.match.equals(match.key()) && now < flight.expires
-                && flight.aircraft.isAlive() && flight.aircraft.level() == player.level() && activeMatch(player, match)
-                && (flight.survivedOwnBlast || normalPilot(player));
+        return match.canUseRewards() && flight.owner == player && flight.match.equals(match.key())
+                && flight.team.equals(match.team()) && now < flight.expires && flight.aircraft.isAlive()
+                && flight.aircraft.level() == player.level() && activeMatch(player, match)
+                && (flight.pilotDown || normalPilot(player));
     }
 
     static boolean canPilot(ServerPlayer player, Match match) {

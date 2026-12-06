@@ -55,6 +55,8 @@ public final class DroneCamera {
     private static float flybyHeading;
     private static boolean flybyHeadingReady;
 
+    private static Vec3 controlOrigin = Vec3.ZERO;
+
     private DroneCamera() {}
 
     static boolean active() { return anchor != null; }
@@ -82,6 +84,8 @@ public final class DroneCamera {
             limits = update.limits();
             range = update.range();
         }
+        controlOrigin = update.origin();
+        sequence = Math.max(sequence, update.sequence());
         frame = update;
     }
 
@@ -92,8 +96,8 @@ public final class DroneCamera {
         }
         var nextPhase = StreakClient.remotePhase();
         Entity aircraft = client.level.getEntity(droneId);
-        if (aircraft == null || !aircraft.isAlive()) return;
-        if (!(aircraft instanceof BombDrone || aircraft instanceof AirToGroundMissile || aircraft instanceof SupportAircraft)) return;
+        if (aircraft != null && (!aircraft.isAlive()
+                || !(aircraft instanceof BombDrone || aircraft instanceof AirToGroundMissile || aircraft instanceof SupportAircraft))) return;
         if (anchor == null) {
             if (limits == null || frame == null || frame.entityId() != droneId) return;
             attach(client, frame.position(), nextPhase);
@@ -105,8 +109,7 @@ public final class DroneCamera {
             INPUTS.clear();
         }
         if (client.options.getCameraType() != CameraType.FIRST_PERSON) client.options.setCameraType(CameraType.FIRST_PERSON);
-        Vec3 body = client.player.position();
-        reconcile(aircraft, body);
+        reconcile(aircraft, controlOrigin);
 
         var keys = client.options;
         int buttons = (phase.drone() || phase.groundControl() && StreakClient.remoteWeapon() == 0) && client.screen == null ? pressed(keys.keyUp, 0) | pressed(keys.keyDown, 1) | pressed(keys.keyLeft, 2)
@@ -123,7 +126,7 @@ public final class DroneCamera {
         if (INPUTS.size() == INPUT_HISTORY) INPUTS.removeFirst();
         INPUTS.addLast(input);
         StreakNetwork.pilot(input);
-        predicted = advance(aircraft, predicted, input, body);
+        predicted = advance(aircraft, predicted, input, controlOrigin);
         displayCorrection = displayCorrection.scale(0.64);
         Vec3 display = predicted.add(displayCorrection);
         if (phase == RemotePhase.GUNSHIP) {
@@ -132,8 +135,8 @@ public final class DroneCamera {
             gunshipSensor = display.add(0, -.85, 0);
             return;
         }
-        if (phase == RemotePhase.ATTACK_DRONE) display = display.add(0, aircraft.getBbHeight() / 2, 0);
-        if (phase.groundControl()) {
+        if (phase == RemotePhase.ATTACK_DRONE && aircraft != null) display = display.add(0, aircraft.getBbHeight() / 2, 0);
+        if (phase.groundControl() && aircraft != null) {
             Vec3 forward = Vec3.directionFromRotation(0, hullYaw);
             double acceleration = display.subtract(roverBase).subtract(roverBase.subtract(lastRoverBase)).dot(forward);
             lastRoverTilt = roverTilt;
@@ -172,7 +175,7 @@ public final class DroneCamera {
             speed = (float) velocity.length();
             return step.position();
         }
-        if (aircraft instanceof SupportAircraft) return from.add(velocity);
+        if (phase == RemotePhase.GUNSHIP) return from.add(velocity);
         if (!(aircraft instanceof AirToGroundMissile missile)) return from;
         if (phase == RemotePhase.ARMED) return MissileMotion.cruise(missile, from, velocity, limits);
         if (!phase.movingMissile()) return from;
@@ -230,6 +233,7 @@ public final class DroneCamera {
         }
         frame = null;
         limits = null;
+        controlOrigin = Vec3.ZERO;
         sequence = 0;
         speed = 0;
         velocity = Vec3.ZERO;

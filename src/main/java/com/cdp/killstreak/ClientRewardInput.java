@@ -16,10 +16,13 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Mod.EventBusSubscriber(modid = KillstreakMod.ID, value = Dist.CLIENT)
 public final class ClientRewardInput {
+    private static final Set<InputConstants.Key> CLAIMED_KEYS = new HashSet<>();
     private static boolean locked;
     private static boolean movementLocked;
     private static final IKeyConflictContext REMOTE = new IKeyConflictContext() {
@@ -150,12 +153,18 @@ public final class ClientRewardInput {
                 || client.options.keyPickItem.matchesMouse(button)) event.setCanceled(true);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void keyboard(InputEvent.Key event) {
         var client = Minecraft.getInstance();
-        if (client.screen != null) return;
         var key = InputConstants.getKey(event.getKey(), event.getScanCode());
-        if (event.getAction() == GLFW.GLFW_PRESS && stowForItemSwitch(client, key)) return;
+        int action = event.getAction();
+        if (action != GLFW.GLFW_REPEAT) CLAIMED_KEYS.remove(key);
+        if (client.screen != null) return;
+        if (action == GLFW.GLFW_REPEAT && CLAIMED_KEYS.contains(key)) {
+            clearHotbarClicks(client, key);
+            return;
+        }
+        if (action == GLFW.GLFW_PRESS && stowForItemSwitch(client, key)) return;
         if (RewardCallInClient.guiding() && GUIDE_AIM.isActiveAndMatches(key)) {
             setGuideAim(event.getAction() != GLFW.GLFW_RELEASE);
             return;
@@ -172,8 +181,15 @@ public final class ClientRewardInput {
                 StreakNetwork.primary();
             }
         } else if (handleBonus(key) || resumeRover(key) || handleSlot(key)) {
-            // The raw key event runs after vanilla queues the hotbar click.
-            for (KeyMapping hotbar : client.options.keyHotbarSlots) if (hotbar.getKey().equals(key)) clearClicks(hotbar);
+            CLAIMED_KEYS.add(key);
+            clearHotbarClicks(client, key);
+        }
+    }
+
+    private static void clearHotbarClicks(Minecraft client, InputConstants.Key key) {
+        // Forge posts the raw key event after vanilla queues the click.
+        for (KeyMapping hotbar : client.options.keyHotbarSlots) {
+            if (hotbar.getKey().equals(key)) clearClicks(hotbar);
         }
     }
 

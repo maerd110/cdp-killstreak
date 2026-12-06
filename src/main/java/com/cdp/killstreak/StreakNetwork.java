@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.ArrayList;
 
 final class StreakNetwork {
-    private static final String VERSION = "34";
+    private static final String VERSION = "35";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(KillstreakMod.id("play"),
             () -> VERSION, VERSION::equals, VERSION::equals);
 
@@ -409,10 +409,12 @@ final class StreakNetwork {
         }
     }
 
-    record FlightFrame(int entityId, int sequence, Vec3 position, AABB limits, int range, float speed, Vec3 velocity, float hullYaw) {
+    record FlightFrame(int entityId, int sequence, Vec3 position, Vec3 origin, AABB limits, int range,
+                       float speed, Vec3 velocity, float hullYaw) {
         void write(FriendlyByteBuf buffer) {
             buffer.writeVarInt(entityId).writeVarInt(sequence);
             buffer.writeDouble(position.x).writeDouble(position.y).writeDouble(position.z);
+            buffer.writeDouble(origin.x).writeDouble(origin.y).writeDouble(origin.z);
             buffer.writeFloat(speed);
             buffer.writeFloat((float) velocity.x).writeFloat((float) velocity.y).writeFloat((float) velocity.z);
             buffer.writeFloat(hullYaw);
@@ -428,12 +430,13 @@ final class StreakNetwork {
             int id = buffer.readVarInt();
             int sequence = buffer.readVarInt();
             var position = new Vec3(buffer.readDouble(), buffer.readDouble(), buffer.readDouble());
+            var origin = new Vec3(buffer.readDouble(), buffer.readDouble(), buffer.readDouble());
             float speed = buffer.readFloat();
             Vec3 velocity = new Vec3(buffer.readFloat(), buffer.readFloat(), buffer.readFloat());
             float hullYaw = buffer.readFloat();
             var limits = buffer.readBoolean() ? new AABB(buffer.readDouble(), buffer.readDouble(), buffer.readDouble(),
                     buffer.readDouble(), buffer.readDouble(), buffer.readDouble()) : null;
-            return new FlightFrame(id, sequence, position, limits, limits == null ? 0 : buffer.readUnsignedByte(), speed, velocity, hullYaw);
+            return new FlightFrame(id, sequence, position, origin, limits, limits == null ? 0 : buffer.readUnsignedByte(), speed, velocity, hullYaw);
         }
     }
 

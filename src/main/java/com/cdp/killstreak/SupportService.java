@@ -254,7 +254,7 @@ final class SupportService {
     }
 
     private static final class Helicopter {
-        final ServerPlayer owner;
+        ServerPlayer owner;
         final StreakService.Match match;
         final SupportAircraft aircraft;
         final AABB area;
@@ -281,7 +281,10 @@ final class SupportService {
 
         boolean update(int now) {
             var level = (ServerLevel) aircraft.level();
-            if (now >= end || !aircraft.isAlive() || !matchActive(owner, match, level)) return false;
+            if (now >= end || !aircraft.isAlive()) return false;
+            var pilot = activeOwner(owner, match, level);
+            if (pilot == null) return false;
+            owner = pilot;
             if (nextAnchor > 0 && now >= nextAnchor) selectAnchor(level, now);
             hover(level, now);
             if ((now - start) % 5 == 0) {
@@ -514,6 +517,20 @@ final class SupportService {
                 && live.key().equals(deployment.key()) && live.team().equals(deployment.team()) && live.room().canDealDamage();
     }
 
+    static ServerPlayer activeOwner(ServerPlayer owner, StreakService.Match deployment, ServerLevel level) {
+        var connected = owner.server.getPlayerList().getPlayer(owner.getUUID());
+        return connected != null && matchActive(connected, deployment, level) ? connected : null;
+    }
+
+    static boolean usesVehicleDamageSource(ServerPlayer owner, StreakService.Match match) {
+        if (owner.isAlive() && !owner.isSpectator()) return false;
+        // These modes reject damage from an infantry player whose life has ended.
+        return switch (match.room().gameType()) {
+            case "control", "hardpoint", "infected" -> true;
+            default -> false;
+        };
+    }
+
     static boolean enemy(ServerPlayer player, StreakService.Match match, AABB area) {
         return player != null && player.isAlive() && !player.isSpectator() && area.contains(player.position())
                 && StreakService.opponents(match, StreakService.match(player));
@@ -531,7 +548,8 @@ final class SupportService {
         double innerRadius = Mth.clamp(lethalRadius, 0, radius);
         var level = owner.serverLevel();
         var area = team.room().mapArea().getBlockInclusiveAABB();
-        var cause = level.damageSources().explosion(source, owner);
+        var cause = level.damageSources().explosion(source,
+                !mortar && usesVehicleDamageSource(owner, team) ? null : owner);
         for (var player : level.players()) {
             boolean self = player == owner && player.isAlive() && !player.isSpectator() && area.contains(player.position());
             if (!self && !enemy(player, team, area)) continue;

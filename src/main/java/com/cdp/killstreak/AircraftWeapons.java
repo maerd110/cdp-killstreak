@@ -80,7 +80,7 @@ final class AircraftWeapons {
 
     private static final class Round extends EntityKineticBullet {
         private final ServerLevel level;
-        private final ServerPlayer pilot;
+        private ServerPlayer pilot;
         private final StreakService.Match match;
         private final Entity platform;
         private final AABB area;
@@ -140,9 +140,15 @@ final class AircraftWeapons {
         }
 
         private boolean canTravel(Vec3 from) {
-            return from.y >= level.getMinBuildHeight() - 16
-                    && level.getWorldBorder().isWithinBounds(BlockPos.containing(from))
-                    && SupportService.matchActive(pilot, match, level);
+            if (from.y < level.getMinBuildHeight() - 16
+                    || !level.getWorldBorder().isWithinBounds(BlockPos.containing(from))) return false;
+            var owner = SupportService.activeOwner(pilot, match, level);
+            if (owner == null) return false;
+            if (pilot != owner) {
+                pilot = owner;
+                setOwner(owner);
+            }
+            return true;
         }
 
         private boolean advanceGunship() {
@@ -175,7 +181,12 @@ final class AircraftWeapons {
                 }
             }
             if (victim != null) {
-                if (radius == 0 && damage > 0) victim.hurt(level.damageSources().mobProjectile(this, pilot), damage);
+                if (radius == 0 && damage > 0) {
+                    var source = SupportService.usesVehicleDamageSource(pilot, match)
+                            ? level.damageSources().mobProjectile(platform, null)
+                            : level.damageSources().mobProjectile(this, pilot);
+                    victim.hurt(source, damage);
+                }
                 impact(contact, true);
             } else if (hitBlock) {
                 impact(limit.add(Vec3.atLowerCornerOf(block.getDirection().getNormal()).scale(.055)), false);
@@ -200,7 +211,10 @@ final class AircraftWeapons {
         }
 
         private void impact(Vec3 at, boolean target) {
-            if (radius > 0 && area.inflate(.4).contains(at)) SupportService.blastDamage(pilot, match, this, at, radius, damage);
+            if (radius > 0 && area.inflate(.4).contains(at)) {
+                var source = SupportService.usesVehicleDamageSource(pilot, match) ? platform : this;
+                SupportService.blastDamage(pilot, match, source, at, radius, damage);
+            }
             boolean explosive = weapon >= 1 || radius > 0;
             var effect = new StreakNetwork.ShotFx(platform.getId(), weapon, at, at, true, target, explosive);
             if (weapon >= 0) {
