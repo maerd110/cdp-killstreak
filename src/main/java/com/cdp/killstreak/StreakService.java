@@ -85,15 +85,16 @@ public final class StreakService {
         ResourceLocation bonus;
         boolean canClaimInfectionDrop;
         int streak;
+        int cycleLimit;
         StreakNetwork.View lastView;
 
-        PlayerState(MatchKey match, BackpackConfig.Backpack backpack) {
+        PlayerState(MatchKey match) {
             this.match = match;
-            this.backpack = backpack;
         }
 
         void resetLife() {
             streak = 0;
+            cycleLimit = 0;
             earned.clear();
         }
     }
@@ -236,9 +237,11 @@ public final class StreakService {
         Match current = match(killer);
         if (current == null || current.infection() || !current.key().equals(elimination.match())) return;
         PlayerState state = stateFor(killer, current);
+        refreshSlots(killer, state, current);
+        int previousStreak = state.streak;
         state.streak++;
-        int highest = grantRewards(state);
-        if (highest > 0 && state.streak >= highest) state.resetLife();
+        grantRewards(state);
+        if (previousStreak < state.cycleLimit && state.streak >= state.cycleLimit) state.resetLife();
     }
 
     static void rewardConfigChanged() {
@@ -254,27 +257,27 @@ public final class StreakService {
         }
     }
 
-    private static int grantRewards(PlayerState state) {
-        int highest = 0;
+    private static void grantRewards(PlayerState state) {
         for (String id : state.slots) {
             var reward = StreakRewards.byId(id).orElse(null);
             if (reward == null || !reward.enabled()) continue;
             int threshold = reward.threshold().getAsInt();
-            highest = Math.max(highest, threshold);
+            // Replacing a loadout may raise the active cycle's goal. It cannot lower it.
+            if (state.streak > 0) state.cycleLimit = Math.max(state.cycleLimit, threshold);
             if (state.streak >= threshold && state.earned.add(reward.id())) state.available.add(reward.id());
         }
-        return highest;
     }
 
     public static void backpackApplied(ServerPlayer player) {
         Match current = match(player);
         if (current == null || current.infection()) return;
-        PlayerState state = stateFor(player, current);
-        state.backpack = BackpackRewards.selected(player);
-        refreshSlots(state);
+        refreshSlots(player, stateFor(player, current), current);
     }
 
-    private static void refreshSlots(PlayerState state) {
+    private static void refreshSlots(ServerPlayer player, PlayerState state, Match current) {
+        if (current.infection()) return;
+        // Some modes save a player's selection now and issue the equipment on the next spawn.
+        state.backpack = BackpackRewards.selected(player);
         List<String> updated = BackpackRewards.slots(state.backpack);
         if (updated.equals(state.slots)) return;
         state.slots = updated;
@@ -326,7 +329,7 @@ public final class StreakService {
             CarePackageService.clearClaim(player);
         }
         if (player.isSpectator() || !current.room().canDealDamage()) state.resetLife();
-        refreshSlots(state);
+        refreshSlots(player, state, current);
         finishDeployment(player, state, current, now);
         Flight flight = FLIGHTS.get(player.getUUID());
         boolean changedOwner = flight != null && flight.owner != player;
@@ -405,8 +408,8 @@ public final class StreakService {
         if (state == null || !state.match.equals(match.key())) {
             stopDeployment(player, true);
             stopFlight(player);
-            state = new PlayerState(match.key(), match.infection() ? null : BackpackRewards.selected(player));
-            refreshSlots(state);
+            state = new PlayerState(match.key());
+            refreshSlots(player, state, match);
             PLAYERS.put(id, state);
         }
         state.canClaimInfectionDrop = match.survivor() && activeMatch(player, match);
@@ -487,7 +490,7 @@ public final class StreakService {
             return false;
         }
         if (state == null || !state.match.equals(current.key())) return false;
-        refreshSlots(state);
+        refreshSlots(player, state, current);
         var reward = StreakRewards.byId(rewardId(state, slot)).orElse(null);
         if (reward == null || !reward.enabled() || !available(state, reward, slot)) return false;
         if (reward == StreakRewards.CARE_PACKAGE && !CarePackageService.available()) return false;
