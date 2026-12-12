@@ -935,7 +935,7 @@ public final class StreakService {
     }
 
     private static boolean supported(String type) {
-        return "control".equals(type) || "hardpoint".equals(type) || "infected".equals(type)
+        return "ffa".equals(type) || "control".equals(type) || "hardpoint".equals(type) || "infected".equals(type)
                 || BuiltInGameModes.isFrontline(type) || BuiltInGameModes.isTeamDeathMatch(type);
     }
 
